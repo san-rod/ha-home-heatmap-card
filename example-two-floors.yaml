@@ -1,0 +1,58 @@
+# Example: two-floor house, walls generated from the room outlines.
+# Coordinates are in metres, origin at the top-left corner of the plan, x to the right, y down.
+type: custom:home-heatmap-card
+outside_sensor: sensor.outside_temperature
+min_temp: 16          # remove min_temp/max_temp to let the scale follow the readings
+max_temp: 26
+floors:
+  - name: Ground floor
+    image: /local/home/ground.png   # optional: plan drawn without walls (the card draws them)
+    width: 11
+    depth: 9
+    rooms:
+      - { name: Living room, sensor: sensor.living_temperature, humidity: sensor.living_humidity, rect: [0, 0, 6.5, 5] }
+      - { name: Kitchen, sensor: sensor.kitchen_temperature, rect: [6.5, 0, 4.5, 4.5] }
+      - { name: Office, sensor: sensor.office_temperature, rect: [0, 5, 6.5, 4] }
+      - { name: Hall, sensor: sensor.hall_temperature, rect: [6.5, 4.5, 2.5, 4.5] }
+      - { name: Bathroom, sensor: sensor.bathroom_temperature, rect: [9, 4.5, 2, 2] }
+      - { name: Laundry, sensor: sensor.laundry_temperature, rect: [9, 6.5, 2, 2.5] }
+    openings:
+      - { type: door, position: [6.5, 3.4], width: 1.2 }
+      - { type: door, position: [5.5, 5], width: 0.9 }
+      - { type: door, position: [6.5, 7.5], width: 0.9 }
+      - { type: door, position: [7.8, 4.5], width: 0.9 }
+      - { type: door, position: [9, 5.5], width: 0.8 }
+      - { type: door, position: [9, 7.8], width: 0.8 }
+      - { type: door, position: [8.25, 9], width: 1.0 }
+      - { type: window, position: [1.3, 0], width: 1.4 }
+      - { type: window, position: [5.1, 0], width: 1.4 }
+      - { type: window, position: [0, 3.5], width: 1.6 }
+      - { type: window, position: [8.7, 0], width: 1.6 }
+      - { type: window, position: [3.5, 9], width: 1.6 }
+    devices:
+      - { type: fireplace, name: Fireplace, entity: switch.fireplace, position: [3.2, 0], facing: down }
+      - { type: ac, name: Living room AC, entity: climate.living_room, position: [0, 1.4], facing: right }
+      - { type: heater, name: Office heater, entity: switch.office_heater, position: [3.5, 9], facing: up }
+
+  - name: First floor
+    width: 11
+    depth: 9
+    rooms:
+      - { name: Main bedroom, sensor: sensor.bedroom_temperature, rect: [0, 0, 5.5, 5] }
+      - { name: Bedroom 2, sensor: sensor.bedroom2_temperature, points: [[5.5, 0], [11, 0], [11, 4.5], [7.5, 4.5], [7.5, 3.5], [5.5, 3.5]], sensor_position: [8.6, 2.2] }
+      - { name: Bedroom 3, sensor: sensor.bedroom3_temperature, rect: [0, 5, 5.5, 4] }
+      - { name: Landing, sensor: sensor.landing_temperature, rect: [5.5, 3.5, 2, 5.5] }
+      - { name: Bathroom, sensor: sensor.bathroom2_temperature, rect: [7.5, 4.5, 3.5, 2.5] }
+      - { name: Storage, rect: [7.5, 7, 3.5, 2] }   # no sensor: colour is estimated from the neighbours
+    openings:
+      - { type: door, position: [5.5, 4.2], width: 0.8 }
+      - { type: door, position: [5.5, 6.5], width: 0.8 }
+      - { type: door, position: [6.5, 3.5], width: 0.8 }
+      - { type: door, position: [7.5, 5.7], width: 0.8 }
+      - { type: door, position: [7.5, 8.0], width: 0.8 }
+      - { type: window, position: [2.75, 0], width: 1.8 }
+      - { type: window, position: [8.5, 0], width: 1.6 }
+    devices:
+      - { type: ac, name: Bedroom AC, entity: climate.bedroom, position: [0, 2.5], facing: right }
+      - { type: heater, name: Bedroom 2 heater, entity: switch.bedroom2_heater, position: [8.5, 0], facing: down }
+      - { type: heater, name: Towel rail, entity: switch.towel_rail, power_entity: sensor.towel_rail_power, threshold: 20, position: [11, 5.3], facing: left, size: 0.5 }
