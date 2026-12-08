@@ -1,0 +1,6 @@
+{
+  "name": "Home Heatmap Card",
+  "filename": "home-heatmap-card.js",
+  "render_readme": true,
+  "homeassistant": "2024.8.0"
+}
