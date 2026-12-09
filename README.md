@@ -96,7 +96,7 @@ Room outlines, walls and windows are edited in the code editor.
   - **generated from the rooms**: every room edge becomes a wall (outer walls thicker); use `openings` to cut doors and windows into them;
   - **explicit** rectangles in `walls: [[x, y, width, height], …]` and `windows: [[x, y, width, height], …]`, useful when you trace an existing drawing.
 - **Finding coordinates:** set `edit_mode: true`, then tap anywhere on the plan to see its `x` and `y`.
-- Rooms without a sensor are still coloured, estimated from their neighbours.
+- Rooms without a sensor are still coloured, estimated from their neighbours. In fact the whole area enclosed by the outer walls is coloured, even parts that are not described as a room; rooms are only needed where you want a sensor label or a name.
 
 ## Options
 
@@ -110,8 +110,9 @@ Room outlines, walls and windows are edited in the code editor.
 | `colors` | `['#6d9ef0', '#ee6658']` | Colours of the scale, from cold to warm (two or more). |
 | `scale` | `fixed` | `auto` makes the scale follow the current readings instead. |
 | `min_span` | `4` | Smallest range (°C) of the automatic scale. |
-| `wall_resistance` | `8` | How much walls slow the heat between rooms (1 = not at all). |
-| `smoothing` | `0.35` | Softness of the surface, in metres. |
+| `wall_resistance` | `2.5` | How much walls slow the heat between rooms (1 = not at all). |
+| `smoothing` | `1.0` | Softness of the surface, in metres. Higher = wider, gentler transitions. |
+| `spread` | `1.5` | How far each sensor reaches (lower = reaches further). |
 | `estimate` | `1` | Starting position of the *estimated between sensors* slider (0 = flat per room, 1 = fully estimated). |
 | `remember_estimate` | `true` | Remember the slider position on each device. |
 | `average` | `area` | `area` weights rooms by their size, `simple` gives every room the same weight. |

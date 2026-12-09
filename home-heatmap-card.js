@@ -3,7 +3,7 @@
  * Planta vista de cima com a temperatura estimada entre sensores, média da casa,
  * equipamentos animados (AC, aquecedores, lareira) e painel de controlo.
  */
-const VERSION = '0.5.0';
+const VERSION = '0.5.2';
 
 const T = {
   pt: {
@@ -232,7 +232,8 @@ function dijkstra(gw, gh, inside, blocked, resist, start) {
 }
 
 function buildGrid(fl, opts = {}) {
-  const resist = Math.max(1, Number(opts.resist ?? 8));
+  const resist = Math.max(1, Number(opts.resist ?? 2.5));
+  const power = Math.max(0.5, Number(opts.power ?? 1.5));
   const gw = Math.ceil(fl.w / CS), gh = Math.ceil(fl.d / CS), N = gw * gh;
   const room = new Int16Array(N).fill(-1);
   const blocked = new Uint8Array(N);
@@ -266,9 +267,58 @@ function buildGrid(fl, opts = {}) {
       }
     }
   }
+  // Interior da casa = tudo o que as paredes exteriores fecham (mesmo sem divisão definida).
+  // Para o cálculo, fecham-se as aberturas até ~1,2 m (portas da rua) engrossando as paredes.
+  const R = Math.round(0.6 / CS);
+  const dil = new Uint8Array(N), tmpD = new Uint8Array(N);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    let v = 0;
+    for (let k = -R; k <= R && !v; k++) { const xx = x + k; if (xx >= 0 && xx < gw && blocked[y * gw + xx]) v = 1; }
+    tmpD[y * gw + x] = v;
+  }
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    let v = 0;
+    for (let k = -R; k <= R && !v; k++) { const yy = y + k; if (yy >= 0 && yy < gh && tmpD[yy * gw + x]) v = 1; }
+    dil[y * gw + x] = v;
+  }
+  const outside = new Uint8Array(N);
+  const q = [];
+  const seed = (j) => { if (!outside[j] && !dil[j]) { outside[j] = 1; q.push(j); } };
+  for (let x = 0; x < gw; x++) { seed(x); seed((gh - 1) * gw + x); }
+  for (let y = 0; y < gh; y++) { seed(y * gw); seed(y * gw + gw - 1); }
+  const nb = (i, f) => {
+    const x = i % gw, y = (i / gw) | 0;
+    if (x > 0) f(i - 1); if (x < gw - 1) f(i + 1); if (y > 0) f(i - gw); if (y < gh - 1) f(i + gw);
+  };
+  for (let h = 0; h < q.length; h++) nb(q[h], (j) => { if (!outside[j] && !dil[j]) { outside[j] = 1; q.push(j); } });
+  // volta a encostar o exterior às paredes (o engrossamento afastou-o): inclui as margens da imagem
+  // e anda também na diagonal, para chegar aos cantos de fora
+  let front = q.slice();
+  const edge = (j) => { if (!outside[j] && !blocked[j]) { outside[j] = 1; front.push(j); } };
+  for (let x = 0; x < gw; x++) { edge(x); edge((gh - 1) * gw + x); }
+  for (let y = 0; y < gh; y++) { edge(y * gw); edge(y * gw + gw - 1); }
+  for (let step = 0; step <= R + 1 && front.length; step++) {
+    const next = [];
+    for (const i of front) {
+      const x = i % gw, y = (i / gw) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+        const j = ny * gw + nx;
+        if (outside[j] || blocked[j]) continue;
+        if (dx && dy && (blocked[y * gw + nx] || blocked[ny * gw + x])) continue;
+        outside[j] = 1;
+        next.push(j);
+      }
+    }
+    front = next;
+  }
   const inside = new Uint8Array(N);
   const insideIdx = [];
-  for (let i = 0; i < N; i++) if (room[i] >= 0) { inside[i] = 1; insideIdx.push(i); }
+  for (let i = 0; i < N; i++) {
+    if (room[i] >= 0 || (!outside[i] && !out[i])) { inside[i] = 1; insideIdx.push(i); }
+  }
   // sensores: ponto de partida = célula livre mais próxima (de preferência na própria divisão)
   const sensors = [];
   fl.rooms.forEach((r, ri) => {
@@ -294,12 +344,12 @@ function buildGrid(fl, opts = {}) {
     const w = new Float32Array(insideIdx.length);
     insideIdx.forEach((i, k) => {
       const d = dist[i];
-      w[k] = isFinite(d) ? 1 / Math.pow(d * CS + 0.5, 2) : 0;
+      w[k] = isFinite(d) ? 1 / Math.pow(d * CS + 0.5, power) : 0;
     });
     sensors.push({ room: ri, w });
   });
   // núcleo gaussiano para suavizar a superfície
-  const sigma = Math.max(0.05, Number(opts.smooth ?? 0.35)) / CS;
+  const sigma = Math.max(0.05, Number(opts.smooth ?? 1.0)) / CS;
   const rad = Math.ceil(sigma * 2.5);
   const kern = new Float32Array(rad * 2 + 1);
   for (let k = -rad; k <= rad; k++) kern[k + rad] = Math.exp(-(k * k) / (2 * sigma * sigma));
@@ -1020,7 +1070,7 @@ class HomeHeatmapCard extends HTMLElement {
   }
 
   _gridOpts() {
-    return { resist: this._config.wall_resistance, smooth: this._config.smoothing };
+    return { resist: this._config.wall_resistance, smooth: this._config.smoothing, power: this._config.spread };
   }
 
   _setImage(fl, url) {
@@ -1556,7 +1606,7 @@ class HomeHeatmapCard extends HTMLElement {
       }
       const i = g.insideIdx[k];
       const tI = den > 0 ? num / den : null;
-      const tR = f.rooms[g.room[i]].disp;
+      const tR = g.room[i] >= 0 ? f.rooms[g.room[i]].disp : null;
       const v = tR == null ? tI : tI == null ? tR : tR + (tI - tR) * blend;
       if (v != null) { field[i] = v; wsum[i] = 1; }
     }
@@ -1849,6 +1899,7 @@ const ECSS = `
 .del { font:inherit; font-size:13px; font-weight:600; align-self:flex-start; border:1px solid var(--error-color, #db4437); color: var(--error-color, #db4437); background:transparent; border-radius:8px; padding:8px 12px; cursor:pointer; }
 details.gen { border-top:1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top:10px; }
 details.gen summary { cursor:pointer; font-weight:600; font-size:14px; margin-bottom:10px; }
+.ver { margin:0; font-size:11px; color: var(--secondary-text-color); text-align:right; }
 `;
 
 class HomeHeatmapCardEditor extends HTMLElement {
@@ -1919,6 +1970,7 @@ class HomeHeatmapCardEditor extends HTMLElement {
         <div class="lists"></div>
         <div class="form"></div>
         <details class="gen"><summary>${t.general}</summary><div class="gform"></div></details>
+        <p class="ver">Home Heatmap Card v${VERSION}</p>
       </div>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
     $('.seg')?.addEventListener('click', (e) => {
