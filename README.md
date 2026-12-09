@@ -4,19 +4,22 @@ A Home Assistant dashboard card that shows your house **from above as a live tem
 
 ![Tablet layout](screenshot-tablet.png)
 
-<img src="screenshot-phone.png" alt="Phone layout" width="320">
+<img src="screenshot-phone.png" alt="Phone layout" width="320"> <img src="screenshot-rooms.png" alt="Temperatures card with graphs" width="320">
 
 ## Features
 
 - **Floor plan from above.** Use your own plan image; the card draws the walls and windows on top and tints the plan with the temperature. Supports any number of floors, with tabs and an "All" view.
-- **Heat map.** A continuous surface from blue (cold) to red (warm), estimated between sensors along paths through the house: heat flows freely through doorways and slowly through walls. Rooms without a sensor are estimated from their neighbours. A slider goes from *flat colour per room* to *fully estimated*.
-- **Outside temperature.** The ground around the house and any terraces are coloured with the outdoor temperature, and a marker shows it on the legend.
+- **Heat map.** A continuous surface from blue (cold) to red (warm), estimated between sensors along paths through the house: heat flows freely through doorways and slowly through walls. Rooms without a sensor are estimated from their neighbours. The `estimate` option goes from *flat colour per room* (0) to *fully estimated* (1).
+- **Outside temperature.** The ground around the house and any terraces are coloured with the outdoor temperature.
 - **Averages.** House average (weighted by room area), per-floor averages and the outside temperature.
 - **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: airflow from the AC (orange when heating, blue when cooling), heat waves from heaters, flames and glow in the fireplace. An AC that is on but idle is shown in amber.
 - **Controls.** On/off switch for each device and − / + target temperature for climate entities.
 - **Responsive.** On a tablet or wide screen the plan is on the left and the controls on the right; on a phone the plan is on top and the controls below.
+- **Separate cards.** Put the plan, the devices and the room temperatures on separate cards if you prefer (see below).
+- **Room history.** The temperatures card shows one tile per room with a 24 h graph, switchable between **temperature and humidity**. Vertical lines mark when the room's AC, heater or fireplace was **switched on** (solid) and **off** (dashed), and bands show when the **sun was on that side of the room** (yellow), when it was there but **cloudy** (grey), and the **night**.
+- **Sun and compass.** A compass next to the legend shows North, today's **sunrise and sunset** directions and times, and where the sun is now. In the visual editor you drag the compass to orient the plan.
 - **Visual editor.** Drag sensors and devices into place and pick entities from lists; devices snap to the nearest wall.
-- **Interaction.** Tap a room, label or device to open its more-info dialog. Double-tap to zoom in, drag to pan, tap the target button to recentre.
+- **Interaction.** Tap a room, label or device to open its more-info dialog. Double-tap to zoom in, drag to pan, double-tap again to zoom back out.
 - **Languages.** Portuguese and English, chosen automatically from your Home Assistant language.
 - No external dependencies: one JavaScript file.
 
@@ -70,6 +73,56 @@ A complete two-floor example is in [`example-two-floors.yaml`](example-two-floor
 
 In a **Sections** dashboard the card uses the full width. It switches to the side-panel layout automatically when it is at least 760 px wide.
 
+## Separate cards
+
+The same file also adds two list cards that read the **same YAML** (walls, images and positions are simply ignored, so you can copy the plan card's YAML and only change the `type`):
+
+```yaml
+type: custom:home-heatmap-devices-card   # devices with switches and target temperature
+```
+
+```yaml
+type: custom:home-heatmap-rooms-card     # house average, floors, outside and every room
+```
+
+### Temperatures card with graphs
+
+`home-heatmap-rooms-card` shows one tile per room, like a sensor card: name, current value and a graph of the last 24 hours (`hours_to_show`). A **Temperature / Humidity** switch at the top changes every tile and the average (temperature is selected by default; set `metric: humidity` to start on humidity, or `metric_toggle: false` to hide the switch).
+
+On each graph:
+
+- **Solid vertical line** (orange): a device of that room was switched on. The time it stayed on is lightly shaded.
+- **Dashed grey line**: it was switched off.
+- **Yellow band at the top**: the sun was shining on a side of the room that faces outside. A lighter band means partly cloudy.
+- **Grey band at the top**: the sun was on that side but it was cloudy.
+- **Darker background**: night, from sunset to sunrise (today's times are in the legend).
+
+The icons in the corner of each tile are the room's devices: filled when on, outlined when off. The letters next to the room name (`S W`…) are the sides of the room that face outside.
+
+**Which devices belong to a room?** Devices placed on the plan belong to the room they point into. You can also set it yourself with `room: Kitchen` on the device, or `devices: [climate.ac_kitchen]` on the room.
+
+**Sun.** The card calculates the sun's position from your Home Assistant location, so it needs to know where North is on your plan:
+
+- easiest: open the visual editor and **drag the compass** next to the legend until N points to North (or type the angle under *General*);
+- or in YAML: `north: 0` (North is up), `north: 90` (right), `180` (down), `270` (left), or any angle in degrees;
+- or say where the sun rises or sets on the plan: `sunrise: right`, `sunset: left` (approximate: the sun rises in the East);
+- or, for a room without an outline, list its outside walls: `facades: [S, W]`.
+
+The sides of each room that face outside are found automatically from the plan. Clouds come from your weather entity (`weather.forecast_home`, or the first `weather.*` entity; choose another with `weather_entity`): *sunny* counts as sun, *partly cloudy* as half, anything else as cloudy. Copy the `north:` line to the temperatures card's YAML as well.
+
+For these two cards the rooms and devices can also be listed without floors:
+
+```yaml
+type: custom:home-heatmap-rooms-card
+title: Temperatures
+outside_sensor: sensor.outside_temperature
+rooms:
+  - { name: Living room, sensor: sensor.living_temperature, humidity: sensor.living_humidity }
+  - { name: Kitchen, sensor: sensor.kitchen_temperature }
+```
+
+To show only the plan on the main card, add `controls: false` (or switch off *Show the panel* in the visual editor).
+
 ## Visual editor
 
 Open the card's editor and choose **Show visual editor**:
@@ -78,7 +131,8 @@ Open the card's editor and choose **Show visual editor**:
 - **Drag** a label to where the sensor really is. **Drag** a device to its wall: it snaps to the nearest wall and turns to face into the room.
 - Pick the **temperature and humidity sensors** of each room, and the **entity** (AC, switch…) and optional **power sensor** of each device, from searchable lists.
 - **Add device** puts a new device in the middle of the floor; drag it into place. **Delete this device** removes it.
-- Under **General**: outside temperature sensor, fixed colour scale and room names.
+- Under **General**: outside temperature sensor, fixed colour scale, room names and where North is on the plan.
+- **Drag the compass** next to the legend to turn it until N points to North. The sunrise and sunset markers move with it.
 
 Room outlines, walls and windows are edited in the code editor.
 
@@ -105,7 +159,7 @@ Room outlines, walls and windows are edited in the code editor.
 | Option | Default | Description |
 | --- | --- | --- |
 | `floors` | required | List of floors (see below). |
-| `outside_sensor` | – | Outdoor temperature entity. Colours the ground and terraces, adds an "Outside" chip and a legend marker. |
+| `outside_sensor` | – | Outdoor temperature entity. Colours the ground and terraces and shows the outside temperature in the panel. |
 | `min_temp` / `max_temp` | `19` / `24` | Everything below `min_temp` is fully blue, everything above `max_temp` fully red. |
 | `colors` | `['#6d9ef0', '#ee6658']` | Colours of the scale, from cold to warm (two or more). |
 | `scale` | `fixed` | `auto` makes the scale follow the current readings instead. |
@@ -113,24 +167,36 @@ Room outlines, walls and windows are edited in the code editor.
 | `wall_resistance` | `2.5` | How much walls slow the heat between rooms (1 = not at all). |
 | `smoothing` | `1.0` | Softness of the surface, in metres. Higher = wider, gentler transitions. |
 | `spread` | `1.5` | How far each sensor reaches (lower = reaches further). |
-| `estimate` | `1` | Starting position of the *estimated between sensors* slider (0 = flat per room, 1 = fully estimated). |
-| `remember_estimate` | `true` | Remember the slider position on each device. |
+| `estimate` | `1` | 0 = flat colour per room, 1 = fully estimated between sensors (values in between mix both). |
 | `average` | `area` | `area` weights rooms by their size, `simple` gives every room the same weight. |
 | `average_entity` | – | Use this entity as the house average instead of calculating it. |
-| `title` | – | Replaces the "House average" label. |
+| `title` | – | Replaces the "House average" label (or the "Devices" title on the devices card). |
 | `layout` | `auto` | `auto`, `side` (plan left, controls right) or `stacked` (plan on top). |
 | `height` | `560` | Card height in px for the side layout. |
 | `plan_height` | auto | Plan height in px for the stacked layout. |
 | `view` | `all` | Floor shown first: `all` (every floor) or a floor index such as `0`. |
-| `controls` | `true` | Show the control panel. |
+| `controls` | `true` | Show the control panel next to the plan; `false` shows only the plan. |
+| `mode` | `full` | `full`, `plan`, `devices` or `rooms` (the list cards set this for you). |
 | `show_humidity` | `true` | Show humidity on room labels. |
 | `show_room_names` | `false` | Show room names on the plan labels. |
 | `device_labels` | `active` | Labels next to devices: `active`, `all` or `none`. |
 | `outside_ground` | `true` | Colour the ground around the house. |
 | `outside_opacity` | `0.5` | Strength of the ground colour. |
-| `outside_chip` | `true` | Show the "Outside" chip on the plan. |
 | `draw_walls` | `true` | Draw walls and windows (can also be set per floor). |
 | `edit_mode` | `false` | Tapping the plan shows coordinates instead of opening entities. |
+| `north` | – | Where North points on the plan, in degrees clockwise from the top (`0` up, `90` right, `180` down, `270` left; `up`/`right`/`down`/`left` also work). |
+| `sunrise` / `sunset` | – | Alternative to `north`: the side of the plan where the sun rises (East) or sets (West). |
+| `compass` | `true` | Show the compass with sunrise and sunset next to the legend (when `north` is set). |
+| `graphs` | `true` | Temperatures card: tiles with graphs. `false` shows the compact list. |
+| `hours_to_show` | `24` | Hours shown in the graphs. |
+| `history_refresh` | `5` | Minutes between history refreshes. |
+| `metric` | `temperature` | Temperatures card: value shown first, `temperature` or `humidity`. |
+| `metric_toggle` | `true` | Show the Temperature / Humidity switch. |
+| `humidity_min` / `humidity_max` | `30` / `70` | Colour range of the humidity graphs. |
+| `humidity_colors` | `['#e9b44c', '#3f8fe0']` | Colours of the humidity graphs, from dry to humid. |
+| `sun` | `true` | Show sun, cloud and night bands on the graphs. |
+| `weather_entity` | auto | Weather entity used for clouds; `false` ignores the weather. |
+| `latitude` / `longitude` | from Home Assistant | Location used for the sun. |
 
 ### Floor
 
@@ -157,6 +223,8 @@ Room outlines, walls and windows are edited in the code editor.
 | `points` | …a polygon `[[x, y], …]` for L-shaped and other rooms. |
 | `sensor_position` | Where the sensor is (and where its label goes). Defaults to the centre of the room. |
 | `include_in_average` | `false` to leave the room out of the averages. |
+| `devices` | Entities of the devices that heat or cool this room (for the graph lines). Normally found from the plan. |
+| `facades` | Sides of the room facing outside, as compass points (`[S, W]`) or degrees. Normally found from the plan and `north`. `false` hides the sun bands for this room. |
 
 ### Device
 
@@ -175,6 +243,7 @@ Room outlines, walls and windows are edited in the code editor.
 | `size` | per type | Width in metres. |
 | `offset` | auto | Distance from the wall line. |
 | `control` | `true` | `false` hides the on/off switch. |
+| `room` | auto | Name of the room this device heats or cools (for the graph lines). Normally found from its position. |
 
 **When is a device on?**
 - `climate.*`: on when its state is not `off`. If `hvac_action` is `idle`, it is shown as idle (amber, no airflow). The colour follows `hvac_action`/mode: heating in orange, cooling in blue.
@@ -184,9 +253,11 @@ Room outlines, walls and windows are edited in the code editor.
 
 **Controls** call `climate.turn_on` / `climate.turn_off` / `climate.set_temperature` for climate entities, and `homeassistant.turn_on` / `homeassistant.turn_off` for the others.
 
+**History** comes from the Recorder (`history/history_during_period`), so the room sensors, the devices and the weather entity must be recorded (they are by default).
+
 ## How the estimate works
 
-The plan is divided into a 10 cm grid. For each sensor the card calculates the distance to every point of the house along paths through the rooms; passing through a wall counts as a longer way (`wall_resistance`). Each point gets a weighted average of the sensors (closer sensors count more), blended with the room's own reading using the slider, and the result is smoothed into a continuous surface. Distances are calculated once when the card loads; temperature updates only recolour the grid.
+The plan is divided into a 10 cm grid. For each sensor the card calculates the distance to every point of the house along paths through the rooms; passing through a wall counts as a longer way (`wall_resistance`). Each point gets a weighted average of the sensors (closer sensors count more), blended with the room's own reading using `estimate`, and the result is smoothed into a continuous surface. Distances are calculated once when the card loads; temperature updates only recolour the grid.
 
 ## License
 

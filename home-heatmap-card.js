@@ -3,20 +3,20 @@
  * Planta vista de cima com a temperatura estimada entre sensores, média da casa,
  * equipamentos animados (AC, aquecedores, lareira) e painel de controlo.
  */
-const VERSION = '0.5.2';
+const VERSION = '0.7.0';
 
 const T = {
   pt: {
     avg: 'Média da casa', all: 'Todos', legend: 'Temperatura', estimate: 'Estimado entre sensores', outside: 'Exterior',
     devices: 'Equipamentos', rooms: 'Divisões', on: 'Ligado', off: 'Desligado', lit: 'Acesa', heating: 'A aquecer',
     cooling: 'A arrefecer', idle: 'Em pausa', fan: 'Ventilação', dry: 'Desumidificar', auto: 'Automático', unavailable: 'Indisponível',
-    nOn: (n) => (n === 1 ? '1 ligado' : `${n} ligados`), allOff: 'Tudo desligado', target: 'alvo', recenter: 'Recentrar', floor: 'Piso', outsideShort: 'Exterior',
+    nOn: (n) => (n === 1 ? '1 ligado' : `${n} ligados`), allOff: 'Tudo desligado', target: 'alvo', recenter: 'Recentrar', floor: 'Piso', outsideShort: 'Exterior', lastH: (h) => `últimas ${h} h`, devOn: 'ligado', devOff: 'desligado', mTemp: 'Temperatura', mHum: 'Humidade', avgHum: 'Humidade média', sunLeg: 'sol na fachada', cloudLeg: 'nublado', nightLeg: 'noite', compassTip: 'Norte, nascer e pôr do sol de hoje. No editor visual, arrasta a rosa para a rodar até o Norte ficar certo.',
   },
   en: {
     avg: 'House average', all: 'All', legend: 'Room temperature', estimate: 'Estimated between sensors', outside: 'Outside',
     devices: 'Devices', rooms: 'Rooms', on: 'On', off: 'Off', lit: 'Lit', heating: 'Heating', cooling: 'Cooling', idle: 'Idle',
     fan: 'Fan', dry: 'Dry', auto: 'Auto', unavailable: 'Unavailable', nOn: (n) => `${n} on`, allOff: 'All off', target: 'target',
-    recenter: 'Recenter', floor: 'Floor', outsideShort: 'Outside',
+    recenter: 'Recenter', floor: 'Floor', outsideShort: 'Outside', lastH: (h) => `last ${h} h`, devOn: 'on', devOff: 'off', mTemp: 'Temperature', mHum: 'Humidity', avgHum: 'Average humidity', sunLeg: 'sun on façade', cloudLeg: 'cloudy', nightLeg: 'night', compassTip: 'North, today\'s sunrise and sunset. In the visual editor, drag the rose to rotate it until North is right.',
   },
 };
 
@@ -231,9 +231,7 @@ function dijkstra(gw, gh, inside, blocked, resist, start) {
   return dist;
 }
 
-function buildGrid(fl, opts = {}) {
-  const resist = Math.max(1, Number(opts.resist ?? 2.5));
-  const power = Math.max(0.5, Number(opts.power ?? 1.5));
+function floorMasks(fl) {
   const gw = Math.ceil(fl.w / CS), gh = Math.ceil(fl.d / CS), N = gw * gh;
   const room = new Int16Array(N).fill(-1);
   const blocked = new Uint8Array(N);
@@ -319,6 +317,13 @@ function buildGrid(fl, opts = {}) {
   for (let i = 0; i < N; i++) {
     if (room[i] >= 0 || (!outside[i] && !out[i])) { inside[i] = 1; insideIdx.push(i); }
   }
+  return { gw, gh, N, room, blocked, out, inside, insideIdx };
+}
+
+function buildGrid(fl, opts = {}) {
+  const resist = Math.max(1, Number(opts.resist ?? 2.5));
+  const power = Math.max(0.5, Number(opts.power ?? 1.5));
+  const { gw, gh, N, room, blocked, out, inside, insideIdx } = fl._masks || (fl._masks = floorMasks(fl));
   // sensores: ponto de partida = célula livre mais próxima (de preferência na própria divisão)
   const sensors = [];
   fl.rooms.forEach((r, ri) => {
@@ -650,6 +655,7 @@ const ICON = {
   waves: '<path d="M7.5 19c-1.8-2 1.8-4 0-6s1.8-4 0-6M12 19c-1.8-2 1.8-4 0-6s1.8-4 0-6M16.5 19c-1.8-2 1.8-4 0-6s1.8-4 0-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 6l2.5-1.5M9.5 19.5 12 18l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
   ac: '<path d="M3.5 6.5h17v6h-17z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6 10h12M8 16c0 1.5-1 2.5-1 3.5M12 16v4M16 16c0 1.5 1 2.5 1 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  sun: '<circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
   drop: '<path d="M12 3.2s-5.5 6.2-5.5 10.1a5.5 5.5 0 0 0 11 0C17.5 9.4 12 3.2 12 3.2z" fill="currentColor"/>',
   center: '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   minus: '<path d="M6 12h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
@@ -669,6 +675,59 @@ function devColor(kind, st) {
   if (kind === 'heater') return '#ef5a2f';
   return rgba(MODE_RGB[st.mode] || MODE_RGB.auto, 1);
 }
+
+// ---------- Sol ----------
+// posição do sol (algoritmo simplificado, precisão ~0,5°): azimute a partir de Norte (sentido horário) e altura em graus
+function sunPos(ms, lat, lon) {
+  const rad = Math.PI / 180, d = ms / 864e5 - 10957.5;
+  const M = rad * (357.5291 + 0.98560028 * d);
+  const C = rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
+  const L = M + C + rad * 102.9372 + Math.PI, e = rad * 23.4397;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.sin(L) * Math.cos(e), Math.cos(L));
+  const phi = lat * rad, H = rad * (280.16 + 360.9856235 * d) + lon * rad - ra;
+  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
+  return { alt: alt / rad, az: (az / rad + 540) % 360 };
+}
+const COMPASS = { N: 0, NNE: 22.5, NE: 45, ENE: 67.5, E: 90, ESE: 112.5, SE: 135, SSE: 157.5, S: 180, SSW: 202.5, SW: 225, WSW: 247.5, W: 270, WNW: 292.5, NW: 315, NNW: 337.5,
+  SSO: 202.5, SO: 225, OSO: 247.5, O: 270, ONO: 292.5, NO: 315, NNO: 337.5 };
+const COMPASS_NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+function parseBearing(v) {
+  if (v == null || v === '') return null;
+  const k = String(v).trim().toUpperCase();
+  if (k in COMPASS) return COMPASS[k];
+  const n = parseFloat(k);
+  return isFinite(n) ? ((n % 360) + 360) % 360 : null;
+}
+function parseNorth(v) {
+  const m = { UP: 0, TOP: 0, CIMA: 0, RIGHT: 90, DIREITA: 90, DOWN: 180, BOTTOM: 180, BAIXO: 180, LEFT: 270, ESQUERDA: 270 };
+  if (v == null || v === '' || v === false) return null;
+  const k = String(v).trim().toUpperCase();
+  if (k in m) return m[k];
+  const n = parseFloat(k);
+  return isFinite(n) ? ((n % 360) + 360) % 360 : null;
+}
+const angDiff = (a, b) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+// nascer/pôr do sol do dia de `ms` (hora local): instantes e azimutes
+const _sunDayCache = new Map();
+function sunDay(ms, lat, lon) {
+  const d0 = new Date(ms); d0.setHours(0, 0, 0, 0);
+  const key = `${d0.getTime()}|${lat.toFixed(3)}|${lon.toFixed(3)}`;
+  if (_sunDayCache.has(key)) return _sunDayCache.get(key);
+  let rise = null, set = null, prev = sunPos(d0.getTime(), lat, lon).alt;
+  for (let t = d0.getTime() + 60e3; t <= d0.getTime() + 864e5; t += 60e3) {
+    const a = sunPos(t, lat, lon).alt;
+    if (prev < -0.833 && a >= -0.833 && rise == null) rise = t;
+    if (prev >= -0.833 && a < -0.833 && rise != null && set == null) set = t;
+    prev = a;
+  }
+  const r = { rise, set, riseAz: rise && sunPos(rise, lat, lon).az, setAz: set && sunPos(set, lat, lon).az };
+  _sunDayCache.set(key, r);
+  return r;
+}
+// quanto sol chega segundo o estado do tempo (entidade weather.*)
+const WEATHER_SUN = { sunny: 1, 'clear-night': 1, windy: 1, exceptional: 1, partlycloudy: 0.5, 'windy-variant': 0.5 };
 
 const CSS = `
 :host { display:block; }
@@ -722,8 +781,44 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .lg .sc { flex:1 1 auto; min-width:120px; }
 .lg .bar { height:8px; border-radius:5px; }
 .lg .ends { display:flex; justify-content:space-between; font-size:10.5px; opacity:.65; margin-top:3px; font-variant-numeric:tabular-nums; }
-.est { display:flex; align-items:center; gap:10px; font-size:12px; opacity:.85; flex:0 1 auto; }
-.est input { width:110px; accent-color: var(--primary-color,#03a9f4); }
+.panelonly .planbox { display:none; }
+.compass { position:relative; order:2; flex:none; display:flex; align-items:center; gap:2px; margin:-8px 0 -10px auto; color:var(--primary-text-color); touch-action:none; }
+.compass > svg { display:block; width:64px; height:64px; overflow:visible; }
+.compass .cpc { display:flex; flex-direction:column; gap:1px; font-size:11px; font-weight:600; opacity:.8; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.design .compass { cursor:grab; }
+.design .compass.unset::after { content:'↻'; position:absolute; left:26px; top:22px; font-size:13px; opacity:.55; pointer-events:none; }
+.panelonly .panel { border:0 !important; width:auto !important; }
+.panelonly .lay { height:auto !important; flex-direction:column !important; }
+.fh { font-size:11.5px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; opacity:.55; margin:6px 2px 0; }
+.rooms .fh { grid-column:1 / -1; }
+.rooms.tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:10px; }
+.rooms.tiles .tile { position:relative; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; text-align:left; gap:0; padding:12px 12px 0; border-radius:14px; min-height:136px; overflow:hidden; cursor:pointer;
+  background: var(--secondary-background-color, rgba(0,0,0,.04)); }
+.rooms.tiles .tile .th { width:100%; display:flex; justify-content:space-between; align-items:center; gap:6px; min-height:24px; }
+.tile .tn { font-size:14px; font-weight:600; opacity:.72; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile .ti { display:flex; gap:4px; flex:none; }
+.tile .ti i { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; background:var(--c); }
+.tile .ti i.on { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent); }
+.tile .ti i.off { background:transparent; color:var(--secondary-text-color,#888); box-shadow: inset 0 0 0 1.5px currentColor; opacity:.75; }
+.tile .tn em { font-style:normal; font-weight:500; font-size:11px; margin-left:6px; opacity:.75; letter-spacing:.3px; }
+.tile .ti i svg { width:13px; height:13px; }
+.rooms.tiles .tile .tv { width:100%; margin-top:8px; display:flex; align-items:baseline; gap:3px; font-variant-numeric:tabular-nums; }
+.tile .tv b { font-size:30px; font-weight:400; letter-spacing:-.5px; line-height:1; }
+.tile .tv small { font-size:14px; opacity:.6; }
+.tile .tv .hu { margin-left:auto; font-size:12px; opacity:.6; display:flex; align-items:center; gap:2px; }
+.tile .tv .hu svg { width:10px; height:10px; }
+.tile .sp { display:block; width:calc(100% + 24px); height:58px; margin:auto -12px 0; }
+.glg { display:none; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:11.5px; opacity:.7; margin:8px 2px 0; }
+.glg .lsun { width:12px; height:4px; background:#f5b301; border-radius:1px; }
+.glg .lcld { width:12px; height:4px; background:#9aa0aa; opacity:.6; border-radius:1px; }
+.glg .lngt { width:12px; height:10px; background:currentColor; opacity:.15; }
+.glg .lrs svg { width:12px; height:12px; color:#f5b301; }
+.m-rooms .glg { display:flex; }
+.glg span { display:flex; align-items:center; gap:5px; }
+.glg .lh { margin-left:auto; }
+.glg i { display:inline-block; width:2px; height:12px; }
+.glg .lon { background:#f59e0b; }
+.glg .loff { background:repeating-linear-gradient(#8e949e 0 3px, transparent 3px 6px); }
 .panel { display:flex; flex-direction:column; gap:12px; padding:14px; box-sizing:border-box; }
 .side .panel { width:330px; flex:none; overflow-y:auto; border-left:1px solid var(--divider-color, rgba(0,0,0,.08)); }
 .stack .panel { border-top:1px solid var(--divider-color, rgba(0,0,0,.08)); }
@@ -793,8 +888,7 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .narrow .lbar { padding:8px 12px 10px; gap:8px 14px; }
 .narrow .lg { gap:10px; }
 .narrow .lg .k { font-size:10px; }
-.narrow .est { font-size:11px; }
-.narrow .est input { width:90px; }
+
 .narrow .rbtn { width:32px; height:32px; }
 @media (prefers-reduced-motion: reduce) { .dev .ic, .dev .ic svg { animation:none !important; } }
 `;
@@ -848,17 +942,20 @@ class HomeHeatmapCard extends HTMLElement {
   }
 
   setConfig(config) {
+    if (config && !Array.isArray(config.floors) && (Array.isArray(config.rooms) || Array.isArray(config.devices))) {
+      config = { ...config, floors: [{ name: config.floor_name || '', rooms: config.rooms || [], devices: config.devices || [] }] };
+    }
     if (!config || !Array.isArray(config.floors) || !config.floors.length) throw new Error('home-heatmap-card: "floors" is required');
-    config.floors.forEach((f) => (f.rooms || []).forEach(roomPoints));
+    const mode = String(config.mode || this.constructor.defaultMode || 'full');
+    this._mode = ['plan', 'devices', 'rooms'].includes(mode) ? mode : 'full';
+    if (this._mode === 'full' && config.controls === false) this._mode = 'plan';
+    this._hasPlan = this._mode === 'full' || this._mode === 'plan';
+    if (this._hasPlan) config.floors.forEach((f) => (f.rooms || []).forEach(roomPoints));
     config = JSON.parse(JSON.stringify(config));
     this._config = { height: 560, estimate: 1, show_humidity: true, show_room_names: false, device_labels: 'active', controls: true, layout: 'auto', ...config };
     const v = this._config.view;
     this._view = v == null || v === 'all' ? 'all' : Number(v) || 0;
-    let est = Number(this._config.estimate);
-    try {
-      const s = localStorage.getItem('home-heatmap-card:estimate2');
-      if (s != null && this._config.remember_estimate !== false) est = Number(s);
-    } catch (e) { /* sem armazenamento */ }
+    const est = Number(this._config.estimate);
     this._blend = Math.max(0, Math.min(1, isFinite(est) ? est : 1));
     this._lut = makeLUT(this._config.colors);
     this._build();
@@ -874,7 +971,318 @@ class HomeHeatmapCard extends HTMLElement {
     if (this._floors.length) {
       this._update();
       if (this._floors.some((f) => f.pendingImage && !f.resolving)) this._resolveImages();
+      if (this._graphs && !this._hist && !this._histLoading) this._loadHistory();
+      this._renderCompass();
     }
+  }
+
+  // ---------- Histórico (gráficos do cartão de temperaturas) ----------
+  get _graphs() { return this._mode === 'rooms' && this._config?.graphs !== false; }
+
+  _roomDevices(f, r) {
+    if (!r._devs) {
+      const own = (r.cfg.devices || []).map(String);
+      r._devs = f.devices.filter((d) => {
+        const ids = [d.cfg.entity, d.cfg.power_entity].filter(Boolean);
+        if (d.cfg.room != null) return String(d.cfg.room) === String(r.cfg.name);
+        if (own.length) return ids.some((id) => own.includes(id));
+        if (!r.pts.length || !Array.isArray(d.cfg.position)) return false;
+        const [x, y] = d.world(0, d.off + d.D + 0.35);
+        return pip(x, y, r.pts);
+      });
+    }
+    return r._devs;
+  }
+
+  async _loadHistory() {
+    const h = this._hass;
+    if (!h?.callWS || !this._graphs) return;
+    const hours = Math.max(1, Number(this._config.hours_to_show ?? 24));
+    const end = new Date(), start = new Date(end.getTime() - hours * 3600e3);
+    const ids = new Set();
+    for (const f of this._floors) for (const r of f.rooms) {
+      if (!r.cfg.sensor && !r.cfg.humidity) continue;
+      if (r.cfg.sensor) ids.add(r.cfg.sensor);
+      if (r.cfg.humidity) ids.add(r.cfg.humidity);
+      for (const d of this._roomDevices(f, r)) { if (d.cfg.entity) ids.add(d.cfg.entity); if (d.cfg.power_entity) ids.add(d.cfg.power_entity); }
+    }
+    if (!ids.size) return;
+    let wid = this._config.weather_entity;
+    if (wid == null || wid === true) wid = h.states['weather.forecast_home'] ? 'weather.forecast_home' : Object.keys(h.states).find((k) => k.startsWith('weather.'));
+    if (wid) ids.add(String(wid));
+    this._histLoading = true;
+    try {
+      const res = await h.callWS({ type: 'history/history_during_period', start_time: start.toISOString(), end_time: end.toISOString(), entity_ids: [...ids], minimal_response: true, no_attributes: true, significant_changes_only: false });
+      const data = {};
+      for (const [id, arr] of Object.entries(res || {})) {
+        data[id] = (arr || []).map((e) => ({ t: e.lu != null || e.lc != null ? (e.lu ?? e.lc) * 1000 : Date.parse(e.last_updated || e.last_changed), s: e.s ?? e.state }))
+          .filter((x) => isFinite(x.t)).sort((a, b) => a.t - b.t);
+      }
+      this._hist = { start: start.getTime(), hours, data, weather: wid ? String(wid) : null };
+      this._renderPanel();
+    } catch (e) {
+      console.warn('[home-heatmap-card] history not available', e);
+      this._hist = { start: start.getTime(), hours, data: {}, failed: true };
+    } finally {
+      this._histLoading = false;
+    }
+    clearTimeout(this._histTimer);
+    this._histTimer = setTimeout(() => { this._hist = null; this._loadHistory(); }, Math.max(1, Number(this._config.history_refresh ?? 5)) * 60e3);
+  }
+
+  _onIntervals(d, now) {
+    const H = this._hist;
+    const id = d.cfg.power_entity || d.cfg.entity;
+    const ser = id && H?.data[id];
+    if (!ser?.length) return [];
+    const thr = Number(d.cfg.threshold ?? 5);
+    const isOn = (s) => {
+      if (s == null || s === 'unavailable' || s === 'unknown') return false;
+      if (d.cfg.power_entity || id.startsWith('sensor.') || id.startsWith('number.') || id.startsWith('input_number.')) { const v = parseFloat(s); return isFinite(v) && v > thr; }
+      if (Array.isArray(d.cfg.on_states)) return d.cfg.on_states.map(String).includes(String(s));
+      if (id.startsWith('climate.') || id.startsWith('water_heater.')) return s !== 'off';
+      return ['on', 'heat', 'cool', 'heating', 'cooling', 'true', 'open'].includes(String(s));
+    };
+    const out = [];
+    let cur = null;
+    for (const p of ser) {
+      const on = isOn(p.s);
+      if (on && !cur) cur = { a: Math.max(p.t, H.start), b: null, startEdge: p.t <= H.start + 1500 };
+      else if (!on && cur) { cur.b = p.t; out.push(cur); cur = null; }
+    }
+    if (cur) { cur.b = now; cur.open = true; out.push(cur); }
+    return out;
+  }
+
+  // lados da divisão virados para o exterior (rumos em graus); manual com `facing:` ou calculado pela planta + `north:`
+  _roomFacades(f, r) {
+    if (r._fac !== undefined) return r._fac;
+    const man = r.cfg.facades;
+    let fac = null;
+    if (man === false) fac = null;
+    else if (man != null) {
+      fac = (Array.isArray(man) ? man : String(man).split(/[\s,;/]+/)).map(parseBearing).filter((b) => b != null).map((b) => ({ b, len: 1 }));
+    } else if (r.pts.length >= 3) {
+      const north = this._north(f);
+      if (north != null) {
+        const M = f._masks || (f._masks = floorMasks(f));
+        const isOut = (x, y) => {
+          if (x < 0 || y < 0 || x >= f.w || y >= f.d) return true;
+          const i = Math.floor(y / CS) * M.gw + Math.floor(x / CS);
+          return !M.inside[i] || !!M.out[i];
+        };
+        const acc = new Map(), P = r.pts;
+        for (let i = 0; i < P.length; i++) {
+          const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
+          const L = Math.hypot(bx - ax, by - ay);
+          if (L < 0.4) continue;
+          let nx = (by - ay) / L, ny = -(bx - ax) / L;
+          if (pip((ax + bx) / 2 + nx * 0.15, (ay + by) / 2 + ny * 0.15, P)) { nx = -nx; ny = -ny; }
+          const m = Math.max(2, Math.ceil(L / 0.4));
+          let ext = 0;
+          for (let j = 0; j < m; j++) {
+            const t = (j + 0.5) / m;
+            if (isOut(ax + (bx - ax) * t + nx * 0.9, ay + (by - ay) * t + ny * 0.9)) ext++;
+          }
+          const el = (ext / m) * L;
+          if (el < 0.6) continue;
+          const b = ((((Math.atan2(nx, -ny) * 180) / Math.PI - north) % 360) + 360) % 360;
+          const k = (Math.round(b / 15) * 15) % 360;
+          acc.set(k, (acc.get(k) || 0) + el);
+        }
+        fac = [...acc].filter(([, len]) => len >= 0.8).map(([b, len]) => ({ b, len }));
+      }
+    }
+    return (r._fac = fac);
+  }
+
+  // para onde aponta o Norte na planta (graus, sentido horário a partir de cima); também pelo lado do nascer/pôr do sol
+  _north(f) {
+    const c = this._config, src = f?.cfg || {};
+    const n = parseNorth(src.north ?? c.north);
+    if (n != null) return n;
+    const sr = parseNorth(src.sunrise ?? c.sunrise);
+    if (sr != null) return (sr + 270) % 360;
+    const ss = parseNorth(src.sunset ?? c.sunset);
+    if (ss != null) return (ss + 90) % 360;
+    return null;
+  }
+
+  _latLon() {
+    const c = this._config, h = this._hass;
+    const lat = Number(c.latitude ?? h?.config?.latitude), lon = Number(c.longitude ?? h?.config?.longitude);
+    return isFinite(lat) && isFinite(lon) && !(lat === 0 && lon === 0) ? [lat, lon] : null;
+  }
+
+  // rosa dos ventos na planta: Norte, nascer e pôr do sol de hoje, caminho do sol e posição atual
+  _renderCompass(force) {
+    const el = this._el?.compass;
+    if (!el) return;
+    const north = this._north(this._floors[0]);
+    const show = this._hasPlan && this._config.compass !== false && (north != null || this._design);
+    el.style.display = show ? '' : 'none';
+    if (!show) return;
+    const now = Date.now(), ll = this._latLon();
+    const key = `${north}|${Math.floor(now / 60e3)}|${ll}|${this._lang}`;
+    if (!force && key === this._compassKey) return;
+    this._compassKey = key;
+    const N = north ?? 0, C = 42, R = 25;
+    const P = (az, r) => { const a = ((N + az) * Math.PI) / 180; return [C + r * Math.sin(a), C - r * Math.cos(a)]; };
+    const f2 = (v) => v.toFixed(1);
+    let path = '', marks = '', cap = '';
+    if (ll) {
+      const sd = sunDay(now, ll[0], ll[1]);
+      if (sd.rise && sd.set) {
+        const [x0, y0] = P(sd.riseAz, R), [x1, y1] = P(sd.setAz, R);
+        const span = (sd.setAz - sd.riseAz + 360) % 360;
+        path = `<path d="M${f2(x0)},${f2(y0)}A${R},${R} 0 ${span > 180 ? 1 : 0} 1 ${f2(x1)},${f2(y1)}" fill="none" stroke="#f5b301" stroke-width="3" stroke-linecap="round" opacity=".55"/>`;
+        const icon = (az, up) => { const [x, y] = P(az, R + 9); return `<g transform="translate(${f2(x - 7)},${f2(y - 7)})"><circle cx="7" cy="7" r="7.5" fill="var(--card-background-color,#fff)"/><svg width="14" height="14" viewBox="0 0 24 24" style="color:${up ? '#eab308' : '#ea580c'}">${ICON.sun}</svg></g>`; };
+        marks += icon(sd.riseAz, true) + icon(sd.setAz, false);
+        const tm = (ms) => new Date(ms).toLocaleTimeString(this._hass?.locale?.language || this._lang, { hour: '2-digit', minute: '2-digit' });
+        cap = `<div class="cpc"><span><b style="color:#eab308">↑</b> ${tm(sd.rise)}</span><span><b style="color:#ea580c">↓</b> ${tm(sd.set)}</span></div>`;
+      }
+      const sp = sunPos(now, ll[0], ll[1]);
+      if (sp.alt > -0.833) { const [x, y] = P(sp.az, R); marks += `<circle cx="${f2(x)}" cy="${f2(y)}" r="4.5" fill="#fbbf24" stroke="var(--card-background-color,#fff)" stroke-width="2"/>`; }
+    }
+    const [nx, ny] = P(0, R - 9), [tx, ty] = P(0, R);
+    el.classList.toggle('unset', north == null);
+    el.title = this._t.compassTip;
+    el.innerHTML = `<svg viewBox="0 0 84 84" width="84" height="84">
+      <circle cx="${C}" cy="${C}" r="${R}" fill="var(--card-background-color,#fff)" fill-opacity=".85" stroke="currentColor" stroke-opacity=".25" stroke-width="1.5" ${north == null ? 'stroke-dasharray="3 3"' : ''}/>
+      ${path}
+      <line x1="${f2(tx)}" y1="${f2(ty)}" x2="${f2(C + (tx - C) * 0.72)}" y2="${f2(C + (ty - C) * 0.72)}" stroke="#e5484d" stroke-width="2.4" stroke-linecap="round"/>
+      <text x="${f2(nx)}" y="${f2(ny)}" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="700" fill="currentColor">N</text>
+      ${marks}
+    </svg>${cap}`;
+  }
+
+  _startCompassDrag(e) {
+    e.preventDefault(); e.stopPropagation();
+    const el = this._el.compass, box = el.querySelector('svg').getBoundingClientRect();
+    const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+    const ang = (ev) => (Math.atan2(ev.clientX - cx, -(ev.clientY - cy)) * 180) / Math.PI;
+    const a0 = ang(e), n0 = this._north(this._floors[0]) ?? 0;
+    let moved = false;
+    const move = (ev) => {
+      moved = true;
+      const n = Math.round((((n0 + ang(ev) - a0) % 360) + 360) % 360 / 5) * 5 % 360;
+      this._config.north = n;
+      delete this._config.sunrise; delete this._config.sunset;
+      this._floors.forEach((f) => f.rooms.forEach((r) => { delete r._fac; }));
+      this._renderCompass(true);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!moved && this._north(this._floors[0]) == null) { this._config.north = 0; this._renderCompass(true); }
+      this.dispatchEvent(new CustomEvent('hh-north', { detail: { north: this._config.north ?? 0 }, bubbles: true, composed: true }));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  _sunTimeline(now) {
+    const H = this._hist, c = this._config, h = this._hass;
+    if (!H || c.sun === false) return null;
+    const key = Math.floor(now / 60e3);
+    if (H.sunKey === key) return H.sun;
+    const ll = this._latLon();
+    if (!ll) { H.sunKey = key; return (H.sun = null); }
+    const [lat, lon] = ll;
+    const step = 5 * 60e3, S = [];
+    for (let t = H.start; t < now; t += step) S.push({ t, ...sunPos(t, lat, lon) });
+    S.push({ t: now, ...sunPos(now, lat, lon) });
+    const ws = H.weather && H.data[H.weather];
+    let k = 0;
+    for (const p of S) {
+      p.w = 1;
+      if (!ws?.length) continue;
+      while (k + 1 < ws.length && ws[k + 1].t <= p.t) k++;
+      const st = String(ws[k].s);
+      if (st !== 'unavailable' && st !== 'unknown') p.w = WEATHER_SUN[st] ?? 0;
+    }
+    const sd = sunDay(now, lat, lon);
+    S.rise = sd.rise; S.set = sd.set;
+    H.sunKey = key;
+    return (H.sun = S);
+  }
+
+  _spark(f, r, hm = false) {
+    const H = this._hist;
+    if (!H) return '<div class="sp"></div>';
+    const now = Date.now(), t0 = H.start;
+    const ent = hm ? r.cfg.humidity : r.cfg.sensor;
+    const cur = hm ? r.hum : r.temp;
+    const colOf = hm
+      ? (v) => cssTemp(v, Number(this._config.humidity_min ?? 30), Number(this._config.humidity_max ?? 70), this._humLut)
+      : (v) => cssTemp(v, this._min, this._max, this._lut);
+    const pts = (H.data[ent] || []).map((p) => ({ t: Math.max(p.t, t0), v: parseFloat(p.s) })).filter((p) => isFinite(p.v));
+    if (cur != null) pts.push({ t: now, v: cur });
+    if (pts.length < 2) return '<div class="sp"></div>';
+    // médias por intervalos de tempo (no máximo ~100 pontos)
+    const N = 100, bw = (now - t0) / N, buckets = [];
+    for (const p of pts) {
+      const k = Math.min(N - 1, Math.floor((p.t - t0) / bw));
+      (buckets[k] = buckets[k] || []).push(p);
+    }
+    const ser = [];
+    buckets.forEach((b) => { if (b) ser.push({ t: b.reduce((s, p) => s + p.t, 0) / b.length, v: b.reduce((s, p) => s + p.v, 0) / b.length }); });
+    if (ser[0].t > t0) ser.unshift({ t: t0, v: ser[0].v });
+    ser.push({ t: now, v: ser[ser.length - 1].v });
+    let lo = Math.min(...ser.map((p) => p.v)), hi = Math.max(...ser.map((p) => p.v));
+    const minSpan = hm ? 5 : 1;
+    if (hi - lo < minSpan) { const m = (hi + lo) / 2; lo = m - minSpan / 2; hi = m + minSpan / 2; }
+    const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+    const X = (t) => (((t - t0) / (now - t0)) * 100).toFixed(2), Y = (v) => (3 + (1 - (v - lo) / (hi - lo)) * 34).toFixed(2);
+    const line = ser.map((p, i) => `${i ? 'L' : 'M'}${X(p.t)},${Y(p.v)}`).join('');
+    const gid = `g${r.key.replace(':', '_')}${hm ? 'h' : 't'}`;
+    const stops = [0, 0.25, 0.5, 0.75, 1].map((k) => `<stop offset="${k}" stop-color="${colOf(hi - k * (hi - lo))}"/>`).join('');
+    // noite, sol na fachada desta divisão e nebulosidade
+    let bg = '', strip = '';
+    const S = this._sunTimeline(now);
+    if (S) {
+      const segs = (cls) => {
+        const out = [];
+        let cur = null;
+        for (let i = 0; i < S.length; i++) {
+          const v = cls(S[i]), tEnd = S[i + 1]?.t ?? now;
+          if (cur && cur.v === v) cur.b = tEnd;
+          else { if (cur) out.push(cur); cur = { v, a: S[i].t, b: tEnd }; }
+        }
+        if (cur) out.push(cur);
+        return out.filter((x) => x.v);
+      };
+      for (const n of segs((p) => p.alt < -0.833)) bg += `<rect x="${X(n.a)}" y="0" width="${(X(n.b) - X(n.a)).toFixed(2)}" height="40" fill="currentColor" opacity=".07"/>`;
+      const fac = this._roomFacades(f, r);
+      if (fac?.length) {
+        const cls = (p) => (p.alt > 2 && fac.some((x) => angDiff(p.az, x.b) < 85) ? (p.w >= 0.75 ? 'sun' : p.w >= 0.25 ? 'part' : 'cloud') : null);
+        for (const sg of segs(cls)) {
+          const x = X(sg.a), w = Math.max(0.3, X(sg.b) - x).toFixed(2);
+          if (sg.v !== 'cloud') bg += `<rect x="${x}" y="0" width="${w}" height="40" fill="url(#s${gid})" opacity="${sg.v === 'sun' ? 1 : 0.5}"/>`;
+          strip += `<rect x="${x}" y="0" width="${w}" height="3.4" fill="${sg.v === 'cloud' ? '#9aa0aa' : '#f5b301'}" opacity="${sg.v === 'sun' ? 1 : 0.55}"/>`;
+        }
+      }
+    }
+    let ev = '';
+    for (const d of this._roomDevices(f, r)) {
+      const col = d.kind === 'ac' ? '#f59e0b' : d.kind === 'fireplace' ? '#f97316' : '#ef5a2f';
+      for (const iv of this._onIntervals(d, now)) {
+        const xa = X(iv.a), xb = X(iv.b);
+        ev += `<rect x="${xa}" y="0" width="${Math.max(0.3, xb - xa).toFixed(2)}" height="40" fill="${col}" opacity=".13"/>`;
+        if (!iv.startEdge) ev += `<line x1="${xa}" x2="${xa}" y1="0" y2="40" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+        if (!iv.open) ev += `<line x1="${xb}" x2="${xb}" y1="0" y2="40" stroke="#8e949e" stroke-width="1.6" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`;
+      }
+    }
+    return `<svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="${gid}" x1="0" y1="${Y(hi)}" x2="0" y2="${Y(lo)}" gradientUnits="userSpaceOnUse">${stops}</linearGradient>
+      <linearGradient id="s${gid}" x1="0" y1="0" x2="0" y2="40" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbbf24" stop-opacity=".34"/><stop offset=".75" stop-color="#fbbf24" stop-opacity="0"/></linearGradient></defs>
+      ${bg}${ev}
+      <path d="${line}L100,40L0,40Z" fill="url(#${gid})" opacity=".22"/>
+      <path d="${line}" fill="none" stroke="url(#${gid})" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      ${strip}
+    </svg>`;
   }
   get hass() { return this._hass; }
   get _t() { return T[this._lang || 'pt']; }
@@ -886,6 +1294,8 @@ class HomeHeatmapCard extends HTMLElement {
   disconnectedCallback() {
     cancelAnimationFrame(this._raf);
     this._raf = 0;
+    clearTimeout(this._histTimer);
+    this._hist = null;
     this._ro?.disconnect();
     this._ro = null;
   }
@@ -909,43 +1319,47 @@ class HomeHeatmapCard extends HTMLElement {
         <div class="lay">
           <div class="planbox">
             <div class="plan"><canvas></canvas><div class="ov"></div>
-              <div class="btns"><button class="rbtn rec">${svg('center')}</button></div>
-              <div class="oc" style="display:none"><i></i><span class="ocl"></span><b class="ocv">—</b></div>
               <div class="toast"></div>
             </div>
             <div class="lbar">
-              <div class="lg"><div class="k"></div><div class="sc"><div class="bar"><i class="om" style="display:none"></i></div><div class="ends"><span class="e0"></span><span class="e1"></span><span class="e2"></span></div></div></div>
-              <label class="est"><span class="el"></span><input type="range" min="0" max="1" step="0.05"></label>
+              <div class="compass"></div>
+              <div class="lg"><div class="k"></div><div class="sc"><div class="bar"></div><div class="ends"><span class="e0"></span><span class="e1"></span><span class="e2"></span></div></div></div>
             </div>
           </div>
           <div class="panel">
+            <div class="mseg seg"><button data-m="temp"></button><button data-m="hum"></button></div>
             <div class="avg"><div class="k"></div><div class="big"><i></i><span class="av">—</span></div><div class="sub fl"></div><div class="sub out"></div></div>
-            ${c.floors.length > 1 ? `<div class="seg">${c.floors.map((f, i) => `<button data-v="${i}">${this._esc(f.name || `Piso ${i}`)}</button>`).join('')}<button data-v="all"></button></div>` : ''}
+            ${c.floors.length > 1 && this._hasPlan ? `<div class="seg">${c.floors.map((f, i) => `<button data-v="${i}">${this._esc(f.name || `Piso ${i}`)}</button>`).join('')}<button data-v="all"></button></div>` : ''}
             <div class="dsec"><div class="hd"><b class="dh"></b><span class="dn"></span></div><div class="devs"></div></div>
-            <div class="rsec"><div class="hd"><b class="rh"></b><span></span></div><div class="rooms"></div></div>
+            <div class="rsec"><div class="hd"><b class="rh"></b><span class="rn"></span></div><div class="rooms"></div><div class="glg"></div></div>
           </div>
         </div>
       </ha-card>`;
     const $ = (s) => this.shadowRoot.querySelector(s);
     this._root = $('ha-card');
     this._root.classList.toggle('design', !!this._design);
+    this._root.classList.add(`m-${this._mode}`);
+    if (!this._hasPlan) { this._view = 'all'; this._root.classList.add('panelonly'); }
     this._el = {
-      plan: $('.plan'), canvas: $('canvas'), ov: $('.ov'), rec: $('.rec'), e0: $('.e0'), e1: $('.e1'), e2: $('.e2'), est: $('.est input'),
+      plan: $('.plan'), canvas: $('canvas'), ov: $('.ov'), e0: $('.e0'), e1: $('.e1'), e2: $('.e2'),
       av: $('.av'), dot: $('.avg .big i'), fl: $('.avg .fl'), out: $('.avg .out'), devs: $('.devs'), dn: $('.dn'), rooms: $('.rooms'), panel: $('.panel'),
-      dsec: $('.dsec'), seg: $('.seg'), oc: $('.oc'), ocv: $('.ocv'), ocl: $('.ocl'), om: $('.om'), toast: $('.toast'),
+      dsec: $('.dsec'), rsec: $('.rsec'), avgb: $('.avg'), seg: $('.seg:not(.mseg)'), mseg: $('.mseg'), toast: $('.toast'), glg: $('.glg'), compass: $('.compass'),
     };
-    this._el.oc.addEventListener('click', () => this._moreInfo(this._config.outside_sensor));
-    if (c.controls === false) this._el.panel.style.display = 'none';
-    this._ctx = this._el.canvas.getContext('2d');
-    this._el.est.value = this._blend;
-    this.shadowRoot.querySelector('.lg .bar').style.background = lutGradient(this._lut);
-    this._el.est.addEventListener('input', () => {
-      this._blend = Number(this._el.est.value);
-      try { localStorage.setItem('home-heatmap-card:estimate2', String(this._blend)); } catch (e) { /* */ }
-      this._floors.forEach((f) => (f.dirtyHeat = true));
-      this._kick();
+    if (this._mode === 'plan') this._el.panel.style.display = 'none';
+    if (this._mode !== 'rooms' || c.metric_toggle === false) { this._el.mseg.remove(); this._metric = 'temp'; }
+    this._metric = this._metric || (String(c.metric || '').startsWith('hum') ? 'hum' : 'temp');
+    this._humLut = this._humLut || makeLUT(c.humidity_colors || ['#e9b44c', '#3f8fe0']);
+    this._compassKey = null;
+    this._el.compass.addEventListener('pointerdown', (e) => { if (this._design) this._startCompassDrag(e); });
+    this._el.mseg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-m]');
+      if (!b || b.dataset.m === this._metric) return;
+      this._metric = b.dataset.m;
+      this._syncMetric();
+      this._renderPanel();
     });
-    this._el.rec.addEventListener('click', () => this._fit(true));
+    this._ctx = this._el.canvas.getContext('2d');
+    this.shadowRoot.querySelector('.lg .bar').style.background = lutGradient(this._lut);
     this._el.seg?.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -982,11 +1396,12 @@ class HomeHeatmapCard extends HTMLElement {
     const t = this._t;
     const q = (s) => this.shadowRoot.querySelector(s);
     q('.lg .k').textContent = t.legend;
-    q('.est .el').textContent = t.estimate;
-    q('.avg .k').textContent = this._config.title || t.avg;
-    q('.dh').textContent = t.devices;
+    q('.avg .k').textContent = (this._mode !== 'devices' && this._config.title) || t.avg;
+    q('.dh').textContent = (this._mode === 'devices' && this._config.title) || t.devices;
+    const ms = this._el.mseg?.querySelectorAll('button');
+    if (ms) { ms[0].textContent = t.mTemp; ms[1].textContent = t.mHum; }
+    this._syncMetric();
     q('.rh').textContent = t.rooms;
-    this._el.rec.title = t.recenter;
     const all = this._el.seg?.querySelector('[data-v="all"]');
     if (all) all.textContent = t.all;
     this._syncSeg();
@@ -994,6 +1409,10 @@ class HomeHeatmapCard extends HTMLElement {
 
   _buildFloor(f, index) {
     const rooms = (f.rooms || []).map((r, ri) => {
+      // nos cartões só de lista (devices/rooms) as divisões podem não ter contorno
+      if (!this._hasPlan && !(Array.isArray(r.points) && r.points.length >= 3) && !(Array.isArray(r.rect) && r.rect.length === 4)) {
+        return { cfg: r, key: `${index}:${ri}`, pts: [], area: 0, spos: [0, 0], temp: null, disp: null, hum: null };
+      }
       const pts = roomPoints(r);
       let c = polyCentroid(pts);
       if (!pip(c[0], c[1], pts)) {
@@ -1013,7 +1432,10 @@ class HomeHeatmapCard extends HTMLElement {
       if (!(d > 0)) d = my + 0.2;
     }
     let wallPolys, windowPolys;
-    if (Array.isArray(f.walls)) {
+    if (!this._hasPlan && !(this._graphs && rooms.some((r) => r.pts.length))) {
+      wallPolys = [];
+      windowPolys = [];
+    } else if (Array.isArray(f.walls)) {
       wallPolys = f.walls.map(rectPoly);
       windowPolys = (f.windows || []).map(rectPoly);
     } else {
@@ -1023,11 +1445,11 @@ class HomeHeatmapCard extends HTMLElement {
     }
     const outdoorPolys = (f.outdoor || []).map((o) => (Array.isArray(o[0]) ? o.map((q) => q.map(Number)) : rectPoly(o.map(Number))));
     const fl = { cfg: f, index, name: f.name || `Piso ${index}`, rooms, w, d, wallPolys, windowPolys, outdoorPolys, ox: 0, oy: 0, dirtyHeat: true };
-    if (f.image) {
+    if (f.image && this._hasPlan) {
       if (String(f.image).startsWith('media-source://')) fl.pendingImage = String(f.image); // resolvido quando houver hass
       else this._setImage(fl, String(f.image));
     }
-    fl.grid = buildGrid(fl, this._gridOpts());
+    fl.grid = this._hasPlan ? buildGrid(fl, this._gridOpts()) : null;
     const near = (x, y) => {
       let best = 0.08, bd = Infinity;
       for (const p of wallPolys) {
@@ -1138,7 +1560,7 @@ class HomeHeatmapCard extends HTMLElement {
   _syncLayout() {
     const c = this._config;
     const W = this._root.clientWidth || 360;
-    const side = c.controls !== false && (c.layout === 'side' || (c.layout === 'auto' && W >= 760));
+    const side = this._mode === 'full' && (c.layout === 'side' || (c.layout === 'auto' && W >= 760));
     this._root.classList.toggle('side', side);
     this._root.classList.toggle('stack', !side);
     this._root.classList.toggle('narrow', (side ? W - 330 : W) < 520);
@@ -1149,7 +1571,7 @@ class HomeHeatmapCard extends HTMLElement {
       let ratio;
       if (shown.length === 1) ratio = shown[0].d / shown[0].w;
       else ratio = (shown.reduce((sum, f) => sum + f.d, 0) + 1.6 * (shown.length - 1) + 0.7 * shown.length) / Math.max(...shown.map((f) => f.w));
-      const ph = Number(c.plan_height) || Math.round(Math.min(700, Math.max(240, W * ratio + 56)));
+      const ph = Number(c.plan_height) || Math.round(Math.min(700, Math.max(240, W * ratio + 30)));
       this._root.style.setProperty('--ph', `${ph}px`);
     }
   }
@@ -1157,6 +1579,7 @@ class HomeHeatmapCard extends HTMLElement {
   _resize() {
     if (!this._root) return;
     this._syncLayout();
+    if (!this._hasPlan) return;
     const r = this._el.plan.getBoundingClientRect();
     const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -1174,7 +1597,7 @@ class HomeHeatmapCard extends HTMLElement {
     if (!this._content || !this._pw) return;
     const narrow = this._root.classList.contains('narrow');
     const pad = narrow ? 10 : 18;
-    const top = narrow ? 34 : 40; // espaço para os botões e a etiqueta do exterior
+    const top = 4;
     const s = Math.min((this._pw - pad * 2) / this._content.w, (this._ph - pad * 2 - top) / this._content.h);
     const vt = { s, tx: (this._pw - this._content.w * s) / 2, ty: top + (this._ph - top - this._content.h * s) / 2 };
     this._fitVt = vt;
@@ -1443,36 +1866,25 @@ class HomeHeatmapCard extends HTMLElement {
     this._kick();
   }
 
-  _renderOutside() {
-    const c = this._config, t = this._t;
-    const has = !!c.outside_sensor;
-    const v = this._outT;
-    const col = cssTemp(v, this._min, this._max, this._lut);
-    this._el.oc.style.display = has && c.outside_chip !== false ? '' : 'none';
-    this._el.oc.style.setProperty('--c', col);
-    this._el.oc.dataset.e = c.outside_sensor || '';
-    this._el.ocv.textContent = `${this._fmt(v)}°`;
-    this._el.ocl.textContent = t.outsideShort;
-    const m = this._el.om;
-    m.style.display = has && v != null ? '' : 'none';
-    if (v != null) {
-      const k = Math.max(0, Math.min(1, (v - this._min) / (this._max - this._min || 1)));
-      m.style.left = `${k * 100}%`;
-      m.style.setProperty('--c', col);
-      m.classList.toggle('lo', v < this._min);
-      m.classList.toggle('hi', v > this._max);
-      m.title = `${t.outside} ${this._fmt(v)}°`;
-    }
-  }
+  _renderOutside() { /* o exterior aparece só na cor à volta da casa e no painel */ }
 
   _averages() {
     const c = this._config;
+    if (this._mode === 'rooms' && this._metric === 'hum') {
+      let sT = 0, sN = 0;
+      const per = this._floors.map((f) => {
+        const v = f.rooms.map((r) => r.hum).filter((x) => x != null);
+        sT += v.reduce((a, b) => a + b, 0); sN += v.length;
+        return { name: f.name, v: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null };
+      });
+      return { avg: sN ? sT / sN : null, per, hum: true };
+    }
     let sT = 0, sW = 0;
     const per = this._floors.map((f) => {
       let fT = 0, fW = 0;
       for (const r of f.rooms) {
         if (r.temp == null || r.cfg.include_in_average === false) continue;
-        const w = c.average === 'simple' ? 1 : r.area;
+        const w = c.average === 'simple' || !r.area ? 1 : r.area;
         fT += r.temp * w; fW += w;
       }
       sT += fT; sW += fW;
@@ -1506,25 +1918,32 @@ class HomeHeatmapCard extends HTMLElement {
   _renderPanel() {
     if (!this._floors.length) return;
     const c = this._config, t = this._t;
-    const { avg, per } = this._averages();
-    this._el.av.textContent = avg == null ? '—' : `${this._fmt(avg)}°`;
-    this._el.dot.style.setProperty('--c', cssTemp(avg, this._min ?? 19, this._max ?? 24, this._lut));
-    this._el.fl.innerHTML = per.length > 1 ? per.map((p) => `<span>${this._esc(p.name)} <b>${p.v == null ? '—' : `${this._fmt(p.v)}°`}</b></span>`).join('') : '';
+    const { avg, per, hum } = this._averages();
+    const u = hum ? '%' : '°';
+    this._el.av.textContent = avg == null ? '—' : `${this._fmt(avg, hum ? 0 : 1)}${u}`;
+    this._el.dot.style.setProperty('--c', hum ? cssTemp(avg, Number(c.humidity_min ?? 30), Number(c.humidity_max ?? 70), this._humLut) : cssTemp(avg, this._min ?? 19, this._max ?? 24, this._lut));
+    this._el.fl.innerHTML = per.length > 1 ? per.map((p) => `<span>${this._esc(p.name)} <b>${p.v == null ? '—' : `${this._fmt(p.v, hum ? 0 : 1)}${u}`}</b></span>`).join('') : '';
     const out = this._outT;
     this._el.out.innerHTML = c.outside_sensor ? `<span class="od" style="--c:${cssTemp(out, this._min, this._max, this._lut)}"></span><span>${t.outside} <b>${this._fmt(out)}°</b></span>` : '';
     // equipamentos
-    const shown = this._floors.filter((f) => f.shown);
+    const shown = this._hasPlan ? this._floors.filter((f) => f.shown) : this._floors;
     const devs = shown.flatMap((f) => f.devices.map((d, i) => ({ d, f, i })));
-    this._el.dsec.style.display = devs.length ? '' : 'none';
+    const multi = shown.length > 1;
+    this._el.dsec.style.display = devs.length && this._mode !== 'rooms' ? '' : 'none';
+    this._el.rsec.style.display = this._mode === 'devices' ? 'none' : '';
+    this._el.avgb.style.display = this._mode === 'devices' ? 'none' : '';
     const nOn = this._floors.reduce((s, f) => s + f.devices.filter((d) => d.state.on).length, 0);
     this._el.dn.textContent = nOn ? t.nOn(nOn) : t.allOff;
     const pend = this._pending || {};
+    let lastF = null;
     this._el.devs.innerHTML = devs.map(({ d, f, i }) => {
       const st = d.state, key = `${f.index}:${i}`;
+      const fh = multi && f !== lastF && f.name ? `<div class="fh">${this._esc(f.name)}</div>` : '';
+      lastF = f;
       const col = devColor(d.kind, st);
       const tg = pend[key] ?? st.target;
       const climate = d.cfg.entity?.startsWith('climate.') && tg != null && this._toggleable(d);
-      return `<div class="dev k-${d.kind} ${st.on && !st.idle ? 'on' : ''}" data-k="${key}" style="--c:${col}">
+      return `${fh}<div class="dev k-${d.kind} ${st.on && !st.idle ? 'on' : ''}" data-k="${key}" style="--c:${col}">
         <div class="ic" data-act="info">${svg(devIcon(d.kind, st))}</div>
         <div class="tx" data-act="info"><b>${this._esc(d.cfg.name || d.cfg.entity || '')}</b><span>${this._esc(this._devText(d, climate))}</span></div>
         ${this._toggleable(d) ? `<label class="sw"><input type="checkbox" data-act="tog" ${st.on ? 'checked' : ''} aria-label="${this._esc(d.cfg.name || '')}"><i></i></label>` : '<span></span>'}
@@ -1532,8 +1951,41 @@ class HomeHeatmapCard extends HTMLElement {
         </div>`;
     }).join('');
     // divisões
-    this._el.rooms.innerHTML = shown.flatMap((f) => f.rooms.filter((r) => r.cfg.sensor).map((r) =>
-      `<div class="rm${this._hl === r.key ? ' hl' : ''}" data-e="${this._esc(r.cfg.sensor)}" data-k="${r.key}" style="--c:${cssTemp(r.temp, this._min, this._max, this._lut)}"><i></i><span class="nm">${this._esc(r.cfg.name || '')}</span><span class="v">${r.temp == null ? '—' : `${this._fmt(r.temp)}°`}${c.show_humidity && r.hum != null ? `<small>${Math.round(r.hum)}%</small>` : ''}</span></div>`)).join('');
+    if (this._graphs) {
+      this._el.rooms.classList.add('tiles');
+      this._el.rooms.innerHTML = shown.flatMap((f) => {
+        const rs = f.rooms.filter((r) => (this._metric === 'hum' ? r.cfg.humidity : r.cfg.sensor));
+        return (multi && rs.length && f.name ? [`<div class="fh">${this._esc(f.name)}</div>`] : []).concat(rs.map((r) => {
+          const devs = this._roomDevices(f, r);
+          const icons = devs.map((d) => `<i class="${d.state.on ? 'on' : 'off'}" style="--c:${devColor(d.kind, d.state)}" title="${this._esc(`${d.cfg.name || ''} — ${d.state.on ? t.devOn : t.devOff}`)}">${svg(devIcon(d.kind, d.state))}</i>`).join('');
+          const fac = this._roomFacades(f, r);
+          const facTxt = fac?.length ? [...new Set(fac.sort((a, b) => b.len - a.len).map((x) => COMPASS_NAMES[Math.round(x.b / 45) % 8]))].join(' ') : '';
+          const hm = this._metric === 'hum';
+          const val = hm ? (r.hum == null ? '—' : this._fmt(r.hum, 0)) : r.temp == null ? '—' : this._fmt(r.temp);
+          const side = hm ? (r.temp != null ? `<span class="hu">${this._fmt(r.temp)}°C</span>` : '') : c.show_humidity && r.hum != null ? `<span class="hu">${svg('drop')}${Math.round(r.hum)}%</span>` : '';
+          const ent = hm ? r.cfg.humidity : r.cfg.sensor;
+          return `<div class="tile rm${hm && !r.cfg.humidity ? ' nohum' : ''}" data-e="${this._esc(ent || r.cfg.sensor)}" data-k="${r.key}">
+            <div class="th"><span class="tn">${this._esc(r.cfg.name || '')}${facTxt && this._hist?.sun ? `<em title="☀">${facTxt}</em>` : ''}</span><span class="ti">${icons}</span></div>
+            <div class="tv"><b>${val}</b><small>${hm ? '%' : '°C'}</small>${side}</div>
+            ${this._spark(f, r, hm)}</div>`;
+        }));
+      }).join('');
+      const hrs = this._hist?.hours ?? Number(c.hours_to_show ?? 24);
+      const S = this._hist?.sun;
+      const tm = (ms) => new Date(ms).toLocaleTimeString(this._hass?.locale?.language || this._lang, { hour: '2-digit', minute: '2-digit' });
+      const anyFac = S && shown.some((f) => f.rooms.some((r) => this._roomFacades(f, r)?.length));
+      this._el.glg.innerHTML = `<span><i class="lon"></i>${t.devOn}</span><span><i class="loff"></i>${t.devOff}</span>`
+        + (anyFac ? `<span><i class="lsun"></i>${t.sunLeg}</span><span><i class="lcld"></i>${t.cloudLeg}</span>` : '')
+        + (S ? `<span><i class="lngt"></i>${t.nightLeg}</span>` : '')
+        + (S?.rise && S?.set ? `<span class="lrs">${svg('sun')}↑ ${tm(S.rise)} · ↓ ${tm(S.set)}</span>` : '')
+        + `<span class="lh">${t.lastH(hrs)}</span>`;
+      return;
+    }
+    this._el.rooms.innerHTML = shown.flatMap((f) => {
+      const rs = f.rooms.filter((r) => r.cfg.sensor);
+      return (multi && rs.length && f.name ? [`<div class="fh">${this._esc(f.name)}</div>`] : []).concat(rs.map((r) =>
+      `<div class="rm${this._hl === r.key ? ' hl' : ''}" data-e="${this._esc(r.cfg.sensor)}" data-k="${r.key}" style="--c:${cssTemp(r.temp, this._min, this._max, this._lut)}"><i></i><span class="nm">${this._esc(r.cfg.name || '')}</span><span class="v">${r.temp == null ? '—' : `${this._fmt(r.temp)}°`}${c.show_humidity && r.hum != null ? `<small>${Math.round(r.hum)}%</small>` : ''}</span></div>`));
+    }).join('');
   }
 
   _devAt(key) {
@@ -1574,6 +2026,12 @@ class HomeHeatmapCard extends HTMLElement {
     const id = d.cfg.entity;
     if (id.startsWith('climate.')) this._hass.callService('climate', inp.checked ? 'turn_on' : 'turn_off', { entity_id: id });
     else this._hass.callService('homeassistant', inp.checked ? 'turn_on' : 'turn_off', { entity_id: id });
+  }
+
+  _syncMetric() {
+    this._el.mseg?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === this._metric));
+    const t = this._t, k = this.shadowRoot.querySelector('.avg .k');
+    if (k && this._mode === 'rooms') k.textContent = this._metric === 'hum' ? t.avgHum : (this._config.title || t.avg);
   }
 
   _syncSeg() {
@@ -1656,6 +2114,7 @@ class HomeHeatmapCard extends HTMLElement {
 
   _frame(now) {
     this._raf = 0;
+    if (!this._hasPlan) return;
     if (!this.isConnected || !this._pw) return;
     const dt = Math.min(0.05, (now - this._last) / 1000);
     this._last = now;
@@ -1850,24 +2309,24 @@ class HomeHeatmapCard extends HTMLElement {
 // ---------- Editor visual ----------
 const ET = {
   pt: {
-    tip: 'Toca num sensor ou equipamento para o escolher. Arrasta-o para o mudar de sítio — os equipamentos encostam-se sozinhos à parede mais próxima, virados para dentro da divisão.',
+    tip: 'Toca num sensor ou equipamento para o escolher. Arrasta-o para o mudar de sítio — os equipamentos encostam-se sozinhos à parede mais próxima, virados para dentro da divisão. Roda a rosa dos ventos (ao lado da legenda) até o N apontar para Norte.',
     rooms: 'Divisões', devices: 'Equipamentos', add: 'Adicionar equipamento', del: 'Apagar este equipamento', general: 'Geral',
     none: 'Escolhe uma divisão ou um equipamento na planta ou na lista acima.', name: 'Nome', sensor: 'Sensor de temperatura',
     humidity: 'Sensor de humidade (opcional)', type: 'Tipo', entity: 'Entidade que liga/desliga (AC, interruptor…)', power: 'Sensor de potência (opcional)',
-    facing: 'Virado para', size: 'Largura (m)', outside: 'Sensor de temperatura exterior', min: 'Abaixo desta temperatura fica tudo azul (vazio = 19)',
+    facing: 'Virado para', size: 'Largura (m)', outside: 'Sensor de temperatura exterior', north: 'Norte na planta (0° = para cima, 90° = para a direita) — ou arrasta a rosa dos ventos na planta', min: 'Abaixo desta temperatura fica tudo azul (vazio = 19)',
     max: 'Acima desta temperatura fica tudo vermelho (vazio = 24)', names: 'Mostrar nomes das divisões na planta', ac: 'Ar condicionado',
     heater: 'Aquecedor / toalheiro', fireplace: 'Lareira', up: 'Cima', down: 'Baixo', left: 'Esquerda', right: 'Direita',
-    noSensor: 'sem sensor', newDev: 'Novo equipamento', choose: '— escolher —',
+    noSensor: 'sem sensor', newDev: 'Novo equipamento', choose: '— escolher —', controls: 'Mostrar o painel (média, equipamentos, divisões) ao lado da planta',
   },
   en: {
-    tip: 'Tap a sensor or device to select it. Drag it to move it — devices snap to the nearest wall, facing into the room.',
+    tip: 'Tap a sensor or device to select it. Drag it to move it — devices snap to the nearest wall, facing into the room. Turn the compass (next to the legend) until N points North.',
     rooms: 'Rooms', devices: 'Devices', add: 'Add device', del: 'Delete this device', general: 'General',
     none: 'Pick a room or a device on the plan or in the list above.', name: 'Name', sensor: 'Temperature sensor',
     humidity: 'Humidity sensor (optional)', type: 'Type', entity: 'Entity that turns it on/off (AC, switch…)', power: 'Power sensor (optional)',
-    facing: 'Facing', size: 'Width (m)', outside: 'Outside temperature sensor', min: 'Everything below this is blue (empty = 19)',
+    facing: 'Facing', size: 'Width (m)', outside: 'Outside temperature sensor', north: 'North on the plan (0° = up, 90° = right) — or drag the compass rose on the plan', min: 'Everything below this is blue (empty = 19)',
     max: 'Everything above this is red (empty = 24)', names: 'Show room names on the plan', ac: 'Air conditioner',
     heater: 'Heater / towel rail', fireplace: 'Fireplace', up: 'Up', down: 'Down', left: 'Left', right: 'Right',
-    noSensor: 'no sensor', newDev: 'New device', choose: '— choose —',
+    noSensor: 'no sensor', newDev: 'New device', choose: '— choose —', controls: 'Show the panel (average, devices, rooms) next to the plan',
   },
 };
 
@@ -2000,6 +2459,13 @@ class HomeHeatmapCardEditor extends HTMLElement {
       const d = e.detail;
       this._sel = d.kind ? { kind: d.kind, index: d.index } : null;
       this._syncSel();
+    });
+    card.addEventListener('hh-north', (e) => {
+      this._config.north = e.detail.north;
+      delete this._config.sunrise;
+      delete this._config.sunset;
+      this._emit();
+      this._renderGeneral();
     });
     card.addEventListener('hh-move', (e) => {
       const d = e.detail, fl = this._floorCfg();
@@ -2186,10 +2652,14 @@ class HomeHeatmapCardEditor extends HTMLElement {
       { name: 'min_temp', label: t.min, selector: { number: { min: -10, max: 40, step: 0.5, mode: 'box' } } },
       { name: 'max_temp', label: t.max, selector: { number: { min: -10, max: 45, step: 0.5, mode: 'box' } } },
       { name: 'show_room_names', label: t.names, selector: { boolean: {} } },
+      { name: 'controls', label: t.controls, selector: { boolean: {} } },
+      { name: 'north', label: t.north, selector: { number: { min: 0, max: 355, step: 5, mode: 'slider', unit_of_measurement: '°' } } },
     ];
-    box.appendChild(this._form(schema, { outside_sensor: c.outside_sensor, min_temp: c.min_temp, max_temp: c.max_temp, show_room_names: !!c.show_room_names }, (d) => {
-      this._apply(c, d, ['outside_sensor', 'min_temp', 'max_temp']);
+    box.appendChild(this._form(schema, { outside_sensor: c.outside_sensor, min_temp: c.min_temp, max_temp: c.max_temp, show_room_names: !!c.show_room_names, controls: c.controls !== false, north: c.north }, (d) => {
+      if (d.north !== c.north && d.north != null) { delete c.sunrise; delete c.sunset; }
+      this._apply(c, d, ['outside_sensor', 'min_temp', 'max_temp', 'north']);
       if (d.show_room_names) c.show_room_names = true; else delete c.show_room_names;
+      if (d.controls === false) c.controls = false; else delete c.controls;
       this._emit();
       this._refreshCard();
     }));
@@ -2198,9 +2668,33 @@ class HomeHeatmapCardEditor extends HTMLElement {
 
 if (!customElements.get('home-heatmap-card-editor')) customElements.define('home-heatmap-card-editor', HomeHeatmapCardEditor);
 
+// Cartões só de lista: equipamentos e temperaturas (mesmo YAML, sem planta)
+class HomeHeatmapDevicesCard extends HomeHeatmapCard {
+  static get defaultMode() { return 'devices'; }
+  static get getConfigElement() { return undefined; }
+  static getStubConfig() {
+    return { devices: [{ type: 'ac', name: 'AC Sala', entity: 'climate.ac_sala' }, { type: 'heater', name: 'Aquecedor', entity: 'switch.aquecedor' }] };
+  }
+  getGridOptions() { return { columns: 6, min_columns: 4, rows: 'auto' }; }
+  getCardSize() { return 4; }
+}
+class HomeHeatmapRoomsCard extends HomeHeatmapCard {
+  static get defaultMode() { return 'rooms'; }
+  static get getConfigElement() { return undefined; }
+  static getStubConfig() {
+    return { outside_sensor: 'sensor.temperatura_exterior', rooms: [{ name: 'Sala', sensor: 'sensor.sala_temperatura' }, { name: 'Cozinha', sensor: 'sensor.cozinha_temperatura' }] };
+  }
+  getGridOptions() { return { columns: 6, min_columns: 4, rows: 'auto' }; }
+  getCardSize() { return 4; }
+}
+
 if (!customElements.get('home-heatmap-card')) {
   customElements.define('home-heatmap-card', HomeHeatmapCard);
+  customElements.define('home-heatmap-devices-card', HomeHeatmapDevicesCard);
+  customElements.define('home-heatmap-rooms-card', HomeHeatmapRoomsCard);
   window.customCards = window.customCards || [];
+  window.customCards.push({ type: 'home-heatmap-devices-card', name: 'Casa — equipamentos', description: 'Lista de AC, aquecedores e lareira com interruptores (mesmo YAML do mapa de calor)', preview: false });
+  window.customCards.push({ type: 'home-heatmap-rooms-card', name: 'Casa — temperaturas', description: 'Média da casa e temperatura de cada divisão (mesmo YAML do mapa de calor)', preview: false });
   window.customCards.push({ type: 'home-heatmap-card', name: 'Casa — mapa de calor', description: 'Planta com temperatura por divisão, média da casa e equipamentos animados', preview: false });
   console.info(`%c CASA %c mapa de calor v${VERSION} `, 'background:#f39f5c;color:#fff;border-radius:3px 0 0 3px;padding:2px 4px', 'background:#1f2328;color:#fff;border-radius:0 3px 3px 0;padding:2px 4px');
 }
