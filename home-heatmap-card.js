@@ -3,20 +3,20 @@
  * Planta vista de cima com a temperatura estimada entre sensores, média da casa,
  * equipamentos animados (AC, aquecedores, lareira) e painel de controlo.
  */
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 
 const T = {
   pt: {
     avg: 'Média da casa', all: 'Todos', legend: 'Temperatura', estimate: 'Estimado entre sensores', outside: 'Exterior',
     devices: 'Equipamentos', rooms: 'Divisões', on: 'Ligado', off: 'Desligado', lit: 'Acesa', heating: 'A aquecer',
     cooling: 'A arrefecer', idle: 'Em pausa', fan: 'Ventilação', dry: 'Desumidificar', auto: 'Automático', unavailable: 'Indisponível',
-    nOn: (n) => (n === 1 ? '1 ligado' : `${n} ligados`), allOff: 'Tudo desligado', target: 'alvo', recenter: 'Recentrar', floor: 'Piso', outsideShort: 'Exterior', lastH: (h) => `últimas ${h} h`, devOn: 'ligado', devOff: 'desligado', mTemp: 'Temperatura', mHum: 'Humidade', avgHum: 'Humidade média', sunLeg: 'sol na fachada', cloudLeg: 'nublado', nightLeg: 'noite', compassTip: 'Norte, nascer e pôr do sol de hoje. No editor visual, arrasta a rosa para a rodar até o Norte ficar certo.',
+    nOn: (n) => (n === 1 ? '1 ligado' : `${n} ligados`), allOff: 'Tudo desligado', target: 'alvo', recenter: 'Recentrar', floor: 'Piso', outsideShort: 'Exterior', lastH: (h) => `últimas ${h} h`, devOn: 'ligado', devOff: 'desligado', mTemp: 'Temperatura', mHum: 'Humidade', avgHum: 'Humidade média', sunLeg: 'sol na fachada', cloudLeg: 'nublado', nightLeg: 'noite', srcWait: 'A procurar o cartão da planta neste painel…', srcMissing: 'Não encontrei nenhum cartão <b>custom:home-heatmap-card</b> nos painéis. Põe primeiro o cartão da planta, ou cola aqui o YAML dele (mudando só a linha <code>type:</code>).', compassTip: 'Norte, nascer e pôr do sol de hoje. No editor visual, arrasta a rosa para a rodar até o Norte ficar certo.',
   },
   en: {
     avg: 'House average', all: 'All', legend: 'Room temperature', estimate: 'Estimated between sensors', outside: 'Outside',
     devices: 'Devices', rooms: 'Rooms', on: 'On', off: 'Off', lit: 'Lit', heating: 'Heating', cooling: 'Cooling', idle: 'Idle',
     fan: 'Fan', dry: 'Dry', auto: 'Auto', unavailable: 'Unavailable', nOn: (n) => `${n} on`, allOff: 'All off', target: 'target',
-    recenter: 'Recenter', floor: 'Floor', outsideShort: 'Outside', lastH: (h) => `last ${h} h`, devOn: 'on', devOff: 'off', mTemp: 'Temperature', mHum: 'Humidity', avgHum: 'Average humidity', sunLeg: 'sun on façade', cloudLeg: 'cloudy', nightLeg: 'night', compassTip: 'North, today\'s sunrise and sunset. In the visual editor, drag the rose to rotate it until North is right.',
+    recenter: 'Recenter', floor: 'Floor', outsideShort: 'Outside', lastH: (h) => `last ${h} h`, devOn: 'on', devOff: 'off', mTemp: 'Temperature', mHum: 'Humidity', avgHum: 'Average humidity', sunLeg: 'sun on façade', cloudLeg: 'cloudy', nightLeg: 'night', srcWait: 'Looking for the floor plan card on this dashboard…', srcMissing: 'No <b>custom:home-heatmap-card</b> found on your dashboards. Add the floor plan card first, or paste its YAML here (changing only the <code>type:</code> line).', compassTip: 'North, today\'s sunrise and sunset. In the visual editor, drag the rose to rotate it until North is right.',
   },
 };
 
@@ -782,6 +782,9 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .lg .bar { height:8px; border-radius:5px; }
 .lg .ends { display:flex; justify-content:space-between; font-size:10.5px; opacity:.65; margin-top:3px; font-variant-numeric:tabular-nums; }
 .panelonly .planbox { display:none; }
+.wait { padding:18px 16px; font-size:14px; opacity:.75; line-height:1.45; }
+.wait.miss { opacity:1; }
+.wait code { font-size:12.5px; }
 .compass { position:relative; order:2; flex:none; display:flex; align-items:center; gap:2px; margin:-8px 0 -10px auto; color:var(--primary-text-color); touch-action:none; }
 .compass > svg { display:block; width:64px; height:64px; overflow:visible; }
 .compass .cpc { display:flex; flex-direction:column; gap:1px; font-size:11px; font-weight:600; opacity:.8; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -942,6 +945,80 @@ class HomeHeatmapCard extends HTMLElement {
   }
 
   setConfig(config) {
+    const listCard = ['devices', 'rooms'].includes(String(config?.mode || this.constructor.defaultMode || ''));
+    const hasOwn = config && ((Array.isArray(config.floors) && config.floors.length) || Array.isArray(config.rooms) || Array.isArray(config.devices));
+    if (listCard && !hasOwn) {
+      // cartões de lista só com `type:` — usam a configuração do cartão da planta do painel
+      this._src = { own: { ...(config || {}) }, state: 'pending' };
+      this._renderWaiting();
+      if (this._hass) this._findSource();
+      return;
+    }
+    this._src = null;
+    this._applyConfig(config);
+  }
+
+  _renderWaiting() {
+    cancelAnimationFrame(this._raf);
+    this._raf = 0;
+    this._ro?.disconnect();
+    this._ro = null;
+    this._root = null;
+    this._floors = [];
+    this._config = null;
+    const t = this._t, miss = this._src?.state === 'missing';
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card class="stack"><div class="wait${miss ? ' miss' : ''}">${miss ? t.srcMissing : t.srcWait}</div></ha-card>`;
+  }
+
+  async _findSource() {
+    const src = this._src, h = this._hass;
+    if (!src || src.busy || src.state === 'ok' || !h?.callWS) return;
+    src.busy = true;
+    const want = (c) => c && typeof c === 'object' && !Array.isArray(c) && String(c.type || '').replace(/^custom:/, '') === 'home-heatmap-card' && Array.isArray(c.floors) && c.floors.length;
+    const find = (node, depth = 0) => {
+      if (!node || typeof node !== 'object' || depth > 14) return null;
+      if (want(node)) return node;
+      for (const v of Array.isArray(node) ? node : Object.values(node)) {
+        if (v && typeof v === 'object') { const r = find(v, depth + 1); if (r) return r; }
+      }
+      return null;
+    };
+    const load = async (url_path) => { try { return find(await h.callWS({ type: 'lovelace/config', url_path })); } catch (e) { return null; } };
+    const seg = decodeURIComponent(location.pathname.split('/')[1] || '');
+    const here = seg && seg !== 'lovelace' ? seg : null;
+    let found = await load(here);
+    if (!found) {
+      let list = [];
+      try { list = (await h.callWS({ type: 'lovelace/dashboards/list' })) || []; } catch (e) { /* sem permissão */ }
+      for (const p of [null, ...list.map((d) => d.url_path)]) {
+        if (p === here) continue;
+        found = await load(p);
+        if (found) break;
+      }
+    }
+    src.busy = false;
+    if (this._src !== src) return;
+    if (!found) { src.state = 'missing'; this._renderWaiting(); return; }
+    src.state = 'ok';
+    const skip = ['type', 'mode', 'controls', 'layout', 'view', 'height', 'plan_height', 'title', 'edit_mode'];
+    const base = Object.fromEntries(Object.entries(found).filter(([k]) => !skip.includes(k)));
+    this._applyConfig({ ...base, ...src.own });
+    if (this._hass) this.hass = this._hass;
+    this._subscribeLovelace();
+  }
+
+  // quando o painel é alterado (ex.: o cartão da planta), volta a ler a configuração
+  _subscribeLovelace() {
+    const h = this._hass;
+    if (!this._src || this._llUnsub || !h?.connection?.subscribeEvents) return;
+    this._llUnsub = h.connection.subscribeEvents(() => {
+      if (!this._src || !this.isConnected) return;
+      this._src.state = 'pending';
+      this._findSource();
+    }, 'lovelace_updated');
+  }
+
+  _applyConfig(config) {
     if (config && !Array.isArray(config.floors) && (Array.isArray(config.rooms) || Array.isArray(config.devices))) {
       config = { ...config, floors: [{ name: config.floor_name || '', rooms: config.rooms || [], devices: config.devices || [] }] };
     }
@@ -966,8 +1043,13 @@ class HomeHeatmapCard extends HTMLElement {
     this._hass = h;
     this._lang = String(h?.locale?.language || h?.language || 'pt').toLowerCase().startsWith('pt') ? 'pt' : 'en';
     if (first && this._root) this._applyStrings();
-    if (this._lastLang && this._lastLang !== this._lang) { this._applyStrings(); this._sig = null; }
+    if (this._lastLang && this._lastLang !== this._lang) { if (this._root) this._applyStrings(); this._sig = null; }
     this._lastLang = this._lang;
+    if (this._src && this._src.state !== 'ok') {
+      if (first && !this._root) this._renderWaiting();
+      this._findSource();
+      if (!this._root) return;
+    }
     if (this._floors.length) {
       this._update();
       if (this._floors.some((f) => f.pendingImage && !f.resolving)) this._resolveImages();
@@ -1290,8 +1372,10 @@ class HomeHeatmapCard extends HTMLElement {
   connectedCallback() {
     if (this._root && !this._ro) this._observe();
     this._kick();
+    if (this._src?.state === 'ok') this._subscribeLovelace();
   }
   disconnectedCallback() {
+    if (this._llUnsub) { Promise.resolve(this._llUnsub).then((u) => typeof u === 'function' && u()).catch(() => {}); this._llUnsub = null; }
     cancelAnimationFrame(this._raf);
     this._raf = 0;
     clearTimeout(this._histTimer);
@@ -1952,6 +2036,7 @@ class HomeHeatmapCard extends HTMLElement {
     }).join('');
     // divisões
     if (this._graphs) {
+      if (this._hist) this._sunTimeline(Date.now());
       this._el.rooms.classList.add('tiles');
       this._el.rooms.innerHTML = shown.flatMap((f) => {
         const rs = f.rooms.filter((r) => (this._metric === 'hum' ? r.cfg.humidity : r.cfg.sensor));
@@ -2672,18 +2757,14 @@ if (!customElements.get('home-heatmap-card-editor')) customElements.define('home
 class HomeHeatmapDevicesCard extends HomeHeatmapCard {
   static get defaultMode() { return 'devices'; }
   static get getConfigElement() { return undefined; }
-  static getStubConfig() {
-    return { devices: [{ type: 'ac', name: 'AC Sala', entity: 'climate.ac_sala' }, { type: 'heater', name: 'Aquecedor', entity: 'switch.aquecedor' }] };
-  }
+  static getStubConfig() { return {}; }
   getGridOptions() { return { columns: 6, min_columns: 4, rows: 'auto' }; }
   getCardSize() { return 4; }
 }
 class HomeHeatmapRoomsCard extends HomeHeatmapCard {
   static get defaultMode() { return 'rooms'; }
   static get getConfigElement() { return undefined; }
-  static getStubConfig() {
-    return { outside_sensor: 'sensor.temperatura_exterior', rooms: [{ name: 'Sala', sensor: 'sensor.sala_temperatura' }, { name: 'Cozinha', sensor: 'sensor.cozinha_temperatura' }] };
-  }
+  static getStubConfig() { return {}; }
   getGridOptions() { return { columns: 6, min_columns: 4, rows: 'auto' }; }
   getCardSize() { return 4; }
 }
@@ -2693,8 +2774,8 @@ if (!customElements.get('home-heatmap-card')) {
   customElements.define('home-heatmap-devices-card', HomeHeatmapDevicesCard);
   customElements.define('home-heatmap-rooms-card', HomeHeatmapRoomsCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: 'home-heatmap-devices-card', name: 'Casa — equipamentos', description: 'Lista de AC, aquecedores e lareira com interruptores (mesmo YAML do mapa de calor)', preview: false });
-  window.customCards.push({ type: 'home-heatmap-rooms-card', name: 'Casa — temperaturas', description: 'Média da casa e temperatura de cada divisão (mesmo YAML do mapa de calor)', preview: false });
+  window.customCards.push({ type: 'home-heatmap-devices-card', name: 'Casa — equipamentos', description: 'Lista de AC, aquecedores e lareira com interruptores (usa a configuração do cartão da planta)', preview: false });
+  window.customCards.push({ type: 'home-heatmap-rooms-card', name: 'Casa — temperaturas', description: 'Média da casa e gráfico de cada divisão (usa a configuração do cartão da planta)', preview: false });
   window.customCards.push({ type: 'home-heatmap-card', name: 'Casa — mapa de calor', description: 'Planta com temperatura por divisão, média da casa e equipamentos animados', preview: false });
   console.info(`%c CASA %c mapa de calor v${VERSION} `, 'background:#f39f5c;color:#fff;border-radius:3px 0 0 3px;padding:2px 4px', 'background:#1f2328;color:#fff;border-radius:0 3px 3px 0;padding:2px 4px');
 }

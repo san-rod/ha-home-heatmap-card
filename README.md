@@ -75,15 +75,28 @@ In a **Sections** dashboard the card uses the full width. It switches to the sid
 
 ## Separate cards
 
-The same file also adds two list cards that read the **same YAML** (walls, images and positions are simply ignored, so you can copy the plan card's YAML and only change the `type`):
+The same file also adds two list cards. **They only need the `type` line**: they find the floor plan card on your dashboards and use its rooms, devices and settings (including `north`). If you change the plan card, they follow.
 
 ```yaml
 type: custom:home-heatmap-devices-card   # devices with switches and target temperature
 ```
 
 ```yaml
-type: custom:home-heatmap-rooms-card     # house average, floors, outside and every room
+type: custom:home-heatmap-rooms-card     # house average and a graph for every room
 ```
+
+You can still add options of their own under `type` (for example `hours_to_show: 48` or `metric: humidity`); they take priority over the plan card's settings. If you have no plan card, give them their rooms and devices yourself, with or without floors:
+
+```yaml
+type: custom:home-heatmap-rooms-card
+title: Temperatures
+outside_sensor: sensor.outside_temperature
+rooms:
+  - { name: Living room, sensor: sensor.living_temperature, humidity: sensor.living_humidity }
+  - { name: Kitchen, sensor: sensor.kitchen_temperature }
+```
+
+To show only the plan on the main card, add `controls: false` (or switch off *Show the panel* in the visual editor).
 
 ### Temperatures card with graphs
 
@@ -108,20 +121,7 @@ The icons in the corner of each tile are the room's devices: filled when on, out
 - or say where the sun rises or sets on the plan: `sunrise: right`, `sunset: left` (approximate: the sun rises in the East);
 - or, for a room without an outline, list its outside walls: `facades: [S, W]`.
 
-The sides of each room that face outside are found automatically from the plan. Clouds come from your weather entity (`weather.forecast_home`, or the first `weather.*` entity; choose another with `weather_entity`): *sunny* counts as sun, *partly cloudy* as half, anything else as cloudy. Copy the `north:` line to the temperatures card's YAML as well.
-
-For these two cards the rooms and devices can also be listed without floors:
-
-```yaml
-type: custom:home-heatmap-rooms-card
-title: Temperatures
-outside_sensor: sensor.outside_temperature
-rooms:
-  - { name: Living room, sensor: sensor.living_temperature, humidity: sensor.living_humidity }
-  - { name: Kitchen, sensor: sensor.kitchen_temperature }
-```
-
-To show only the plan on the main card, add `controls: false` (or switch off *Show the panel* in the visual editor).
+The sides of each room that face outside are found automatically from the plan. Clouds come from your weather entity (`weather.forecast_home`, or the first `weather.*` entity; choose another with `weather_entity`): *sunny* counts as sun, *partly cloudy* as half, anything else as cloudy. The list cards take `north` from the plan card.
 
 ## Visual editor
 
