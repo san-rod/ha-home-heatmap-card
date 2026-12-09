@@ -15,6 +15,7 @@ A Home Assistant dashboard card that shows your house **from above as a live tem
 - **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: airflow from the AC (orange when heating, blue when cooling), heat waves from heaters, flames and glow in the fireplace. An AC that is on but idle is shown in amber.
 - **Controls.** On/off switch for each device and − / + target temperature for climate entities.
 - **Responsive.** On a tablet or wide screen the plan is on the left and the controls on the right; on a phone the plan is on top and the controls below.
+- **Visual editor.** Drag sensors and devices into place and pick entities from lists; devices snap to the nearest wall.
 - **Interaction.** Tap a room, label or device to open its more-info dialog. Double-tap to zoom in, drag to pan, tap the target button to recentre.
 - **Languages.** Portuguese and English, chosen automatically from your Home Assistant language.
 - No external dependencies: one JavaScript file.
@@ -69,6 +70,18 @@ A complete two-floor example is in [`example-two-floors.yaml`](example-two-floor
 
 In a **Sections** dashboard the card uses the full width. It switches to the side-panel layout automatically when it is at least 760 px wide.
 
+## Visual editor
+
+Open the card's editor and choose **Show visual editor**:
+
+- **Tap** a temperature label or a device on the plan (or in the lists below it) to select it.
+- **Drag** a label to where the sensor really is. **Drag** a device to its wall: it snaps to the nearest wall and turns to face into the room.
+- Pick the **temperature and humidity sensors** of each room, and the **entity** (AC, switch…) and optional **power sensor** of each device, from searchable lists.
+- **Add device** puts a new device in the middle of the floor; drag it into place. **Delete this device** removes it.
+- Under **General**: outside temperature sensor, fixed colour scale and room names.
+
+Room outlines, walls and windows are edited in the code editor.
+
 ## Drawing your floor plan
 
 - **Coordinates are in metres.** The origin `(0, 0)` is the top-left corner of the plan image; `x` goes to the right and `y` goes down.
@@ -103,7 +116,7 @@ In a **Sections** dashboard the card uses the full width. It switches to the sid
 | `layout` | `auto` | `auto`, `side` (plan left, controls right) or `stacked` (plan on top). |
 | `height` | `560` | Card height in px for the side layout. |
 | `plan_height` | auto | Plan height in px for the stacked layout. |
-| `view` | `0` | Floor shown first: an index or `all`. |
+| `view` | `all` | Floor shown first: `all` (every floor) or a floor index such as `0`. |
 | `controls` | `true` | Show the control panel. |
 | `show_humidity` | `true` | Show humidity on room labels. |
 | `show_room_names` | `false` | Show room names on the plan labels. |

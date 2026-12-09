@@ -3,7 +3,7 @@
  * Planta vista de cima com a temperatura estimada entre sensores, média da casa,
  * equipamentos animados (AC, aquecedores, lareira) e painel de controlo.
  */
-const VERSION = '0.3.1';
+const VERSION = '0.4.0';
 
 const T = {
   pt: {
@@ -714,10 +714,15 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .side .rm .nm { font-size:12.5px; }
 .side .rm .v small { display:none; }
 .rm.hl { box-shadow: inset 0 0 0 2px var(--primary-color,#03a9f4); }
+.design .plan { touch-action:none; }
+.design .rc { cursor:grab; }
+.rc.sel, .dc.sel { box-shadow:0 0 0 2.5px var(--primary-color,#03a9f4), 0 4px 14px rgba(0,0,0,.18); }
+.rc.empty { opacity:.85; border:1.5px dashed #9aa0aa; }
+.rc.empty .t { font-size:13px; opacity:.6; }
 .narrow .rc { padding:3px 7px; border-radius:10px; }
 .narrow .rc .t { font-size:13.5px; }
 .narrow .rc .h { font-size:9.5px; }
-.narrow .rc .n { display:none; }
+.narrow:not(.design) .rc .n { display:none; }
 .narrow .dc { font-size:10.5px; padding:2px 7px 2px 2px; gap:4px; }
 .narrow .dc .i { width:18px; height:18px; }
 .narrow .dc .i svg { width:11px; height:11px; }
@@ -731,6 +736,28 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 `;
 
 class HomeHeatmapCard extends HTMLElement {
+  static getConfigElement() {
+    return document.createElement('home-heatmap-card-editor');
+  }
+
+  // modo de desenho (usado pelo editor visual): arrastar sensores e equipamentos
+  set design(v) { this._design = !!v; }
+  get design() { return !!this._design; }
+
+  select(sel) {
+    this._sel = sel || null;
+    this._applySel();
+    this._dirty = true;
+    this._kick();
+  }
+  _applySel() {
+    const sel = this._sel;
+    for (const f of this._floors) {
+      f.rooms.forEach((r, i) => r.el?.classList.toggle('sel', !!sel && sel.kind === 'room' && sel.floor === f.index && sel.index === i));
+      f.devices.forEach((d, i) => d.el?.classList.toggle('sel', !!sel && sel.kind === 'device' && sel.floor === f.index && sel.index === i));
+    }
+  }
+
   static getStubConfig() {
     return {
       floors: [{
@@ -759,9 +786,10 @@ class HomeHeatmapCard extends HTMLElement {
   setConfig(config) {
     if (!config || !Array.isArray(config.floors) || !config.floors.length) throw new Error('home-heatmap-card: "floors" is required');
     config.floors.forEach((f) => (f.rooms || []).forEach(roomPoints));
+    config = JSON.parse(JSON.stringify(config));
     this._config = { height: 560, estimate: 0.75, show_humidity: true, show_room_names: false, device_labels: 'active', controls: true, layout: 'auto', ...config };
     const v = this._config.view;
-    this._view = v === 'all' ? 'all' : Number(v ?? 0) || 0;
+    this._view = v == null || v === 'all' ? 'all' : Number(v) || 0;
     let est = Number(this._config.estimate);
     try {
       const s = localStorage.getItem('home-heatmap-card:estimate');
@@ -804,6 +832,12 @@ class HomeHeatmapCard extends HTMLElement {
     const c = this._config;
     this._ids = null;
     this._sig = null;
+    // reconstrução (nova configuração): a tela nova tem de voltar a ser medida
+    this._ro?.disconnect();
+    this._ro = null;
+    cancelAnimationFrame(this._raf);
+    this._raf = 0;
+    this._pw = this._ph = this._dpr = 0;
     this._lang = this._lang || 'pt';
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <ha-card class="stack">
@@ -829,6 +863,7 @@ class HomeHeatmapCard extends HTMLElement {
       </ha-card>`;
     const $ = (s) => this.shadowRoot.querySelector(s);
     this._root = $('ha-card');
+    this._root.classList.toggle('design', !!this._design);
     this._el = {
       plan: $('.plan'), canvas: $('canvas'), ov: $('.ov'), rec: $('.rec'), e0: $('.e0'), e1: $('.e1'), e2: $('.e2'), est: $('.est input'),
       av: $('.av'), dot: $('.avg .big i'), fl: $('.avg .fl'), out: $('.avg .out'), devs: $('.devs'), dn: $('.dn'), rooms: $('.rooms'), panel: $('.panel'),
@@ -864,6 +899,7 @@ class HomeHeatmapCard extends HTMLElement {
     this._el.rooms.addEventListener('pointerover', (e) => { const r = e.target.closest('.rm'); this._highlight(r ? r.dataset.k : null); });
     this._el.rooms.addEventListener('pointerleave', () => this._highlight(null));
     this._el.ov.addEventListener('click', (e) => {
+      if (this._design) return;
       const ch = e.target.closest('[data-e]');
       if (ch) { e.stopPropagation(); this._moreInfo(ch.dataset.e); }
     });
@@ -873,6 +909,7 @@ class HomeHeatmapCard extends HTMLElement {
     this._applyStrings();
     if (this.isConnected) this._observe();
     if (this._hass) { this._update(); this._resolveImages(); }
+    this._applySel();
   }
 
   _applyStrings() {
@@ -942,14 +979,15 @@ class HomeHeatmapCard extends HTMLElement {
     fl.title.textContent = fl.name;
     this._el.ov.appendChild(fl.title);
     for (const r of rooms) {
-      if (!r.cfg.sensor && !r.cfg.humidity) continue;
+      if (!r.cfg.sensor && !r.cfg.humidity && !this._design) continue;
       const el = document.createElement('div');
-      el.className = 'rc';
-      el.dataset.e = r.cfg.sensor || r.cfg.humidity;
+      el.className = 'rc' + (!r.cfg.sensor && !r.cfg.humidity ? ' empty' : '');
+      el.dataset.e = r.cfg.sensor || r.cfg.humidity || '';
       el.dataset.k = r.key;
-      el.innerHTML = `<div class="t">—</div><div class="h"></div>${this._config.show_room_names ? `<div class="n">${this._esc(r.cfg.name || '')}</div>` : ''}`;
+      el.innerHTML = `<div class="t">—</div><div class="h"></div>${this._config.show_room_names || this._design ? `<div class="n">${this._esc(r.cfg.name || '')}</div>` : ''}`;
       el.addEventListener('pointerenter', () => this._highlight(r.key));
       el.addEventListener('pointerleave', () => this._highlight(null));
+      if (this._design) el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this._startDrag(e, { kind: 'room', f: fl, r }); });
       this._el.ov.appendChild(el);
       r.el = el;
     }
@@ -958,6 +996,7 @@ class HomeHeatmapCard extends HTMLElement {
       el.className = 'dc';
       el.dataset.e = dv.cfg.entity || dv.cfg.power_entity || '';
       el.style.display = 'none';
+      if (this._design) el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this._emitDesign('hh-select', 'device', fl, fl.devices.indexOf(dv)); });
       this._el.ov.appendChild(el);
       dv.el = el;
     }
@@ -1102,6 +1141,12 @@ class HomeHeatmapCard extends HTMLElement {
     let start = null, lastTap = 0, tapTimer = 0, pinch = null;
     el.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.rbtn, .rc, .dc')) return;
+      if (this._design) {
+        const r = el.getBoundingClientRect();
+        const p = this._toPlan(e.clientX - r.left, e.clientY - r.top);
+        const dv = p && p.f.devices.find((d) => d.hit(p.x, p.y));
+        if (dv) { e.preventDefault(); this._startDrag(e, { kind: 'device', f: p.f, d: dv }); return; }
+      }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       start = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, vt: { ...this._vt } };
       if (pts.size === 2) {
@@ -1171,6 +1216,7 @@ class HomeHeatmapCard extends HTMLElement {
   _tap(px, py) {
     const p = this._toPlan(px, py);
     if (!p) return;
+    if (this._design) { this._emitDesign('hh-select', null, p.f, -1); return this._toastCoords(p); }
     if (this._config.edit_mode) return this._toastCoords(p);
     const dv = p.f.devices.find((d) => d.hit(p.x, p.y));
     if (dv) return this._moreInfo(dv.cfg.entity || dv.cfg.power_entity);
@@ -1181,6 +1227,86 @@ class HomeHeatmapCard extends HTMLElement {
     const msg = `${p.f.name} · x ${p.x.toFixed(2)} · y ${p.y.toFixed(2)} m`;
     console.info(`[home-heatmap-card] ${msg}`);
     this._toast(msg);
+  }
+
+  _emitDesign(type, kind, f, index, extra = {}) {
+    this.dispatchEvent(new CustomEvent(type, { detail: { kind, floor: f.index, index, ...extra }, bubbles: true, composed: true }));
+  }
+
+  _startDrag(e, item) {
+    const plan = this._el.plan;
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    const f = item.f;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+      moved = true;
+      const rect = plan.getBoundingClientRect();
+      const { s, tx, ty } = this._vt;
+      const lx = clamp((ev.clientX - rect.left - tx) / s - f.ox, 0, f.w);
+      const ly = clamp((ev.clientY - rect.top - ty) / s - f.oy, 0, f.d);
+      if (item.kind === 'room') item.r.spos = [lx, ly];
+      else { item.d.x = lx; item.d.y = ly; }
+      this._dirty = true;
+      this._kick();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      const r2 = (v) => Math.round(v * 100) / 100;
+      if (item.kind === 'room') {
+        const index = f.rooms.indexOf(item.r);
+        if (!moved) return this._emitDesign('hh-select', 'room', f, index);
+        item.r.spos = item.r.spos.map(r2);
+        f.grid = buildGrid(f);
+        f.dirtyHeat = true;
+        this._dirty = true;
+        this._kick();
+        this._emitDesign('hh-move', 'room', f, index, { position: item.r.spos });
+      } else {
+        const index = f.devices.indexOf(item.d);
+        if (!moved) return this._emitDesign('hh-select', 'device', f, index);
+        this._snapDevice(f, item.d);
+        this._dirty = true;
+        this._kick();
+        this._emitDesign('hh-move', 'device', f, index, { position: [r2(item.d.x), r2(item.d.y)], facing: item.d.cfg.facing });
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  // encosta o equipamento à parede mais próxima, virado para dentro da divisão
+  _snapDevice(f, d) {
+    let best = null, bd = 0.9;
+    for (const p of [...f.wallPolys, ...f.windowPolys]) {
+      const [x0, y0, x1, y1] = bbox(p);
+      const w = x1 - x0, h = y1 - y0;
+      if (Math.max(w, h) < 0.3) continue;
+      const dist = Math.hypot(Math.max(x0 - d.x, 0, d.x - x1), Math.max(y0 - d.y, 0, d.y - y1));
+      if (dist < bd) { bd = dist; best = { x0, y0, x1, y1, w, h }; }
+    }
+    if (best) {
+      const cx = (best.x0 + best.x1) / 2, cy = (best.y0 + best.y1) / 2;
+      if (best.w >= best.h) {
+        d.cfg.facing = d.y >= cy ? 'down' : 'up';
+        d.y = cy;
+        d.x = Math.max(best.x0, Math.min(best.x1, d.x));
+      } else {
+        d.cfg.facing = d.x >= cx ? 'right' : 'left';
+        d.x = cx;
+        d.y = Math.max(best.y0, Math.min(best.y1, d.y));
+      }
+      d.off = Math.min(0.2, Math.min(best.w, best.h) / 2) + 0.01;
+      delete d.cfg.rotation;
+      delete d.cfg.offset;
+      d.a = facing(d.cfg);
+    }
+    d.cfg.position = [Math.round(d.x * 100) / 100, Math.round(d.y * 100) / 100];
+    d.p = [];
   }
 
   _moreInfo(entityId) {
@@ -1508,6 +1634,17 @@ class HomeHeatmapCard extends HTMLElement {
       }
       // equipamentos
       for (const d of f.devices) if (d.draw(ctx, t, dt)) busy = true;
+      if (this._sel?.kind === 'device' && this._sel.floor === f.index && f.devices[this._sel.index]) {
+        const d = f.devices[this._sel.index];
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.a);
+        ctx.strokeStyle = '#03a9f4';
+        ctx.lineWidth = 0.045;
+        ctx.setLineDash([0.12, 0.08]);
+        ctx.strokeRect(-d.W / 2 - 0.14, d.off - 0.14, d.W + 0.28, d.D + 0.28 + (d.kind === 'fireplace' ? 0.24 : 0));
+        ctx.restore();
+      }
       // paredes e janelas
       if (this._config.draw_walls !== false && f.cfg.draw_walls !== false) {
       ctx.fillStyle = '#212327';
@@ -1568,7 +1705,7 @@ class HomeHeatmapCard extends HTMLElement {
     for (const f of this._floors) {
       const X = (x) => tx + (f.ox + x) * s, Y = (y) => ty + (f.oy + y) * s;
       for (const d of f.devices) {
-        const mode = this._config.device_labels;
+        const mode = this._design ? 'all' : this._config.device_labels;
         const show = f.shown && mode !== 'none' && (mode === 'all' || d.state.on);
         d.el.style.display = show ? '' : 'none';
         if (!show) continue;
@@ -1576,7 +1713,9 @@ class HomeHeatmapCard extends HTMLElement {
         const st = d.state, t = this._t;
         const label = st.idle ? t.idle : !st.on ? t.off : d.kind === 'fireplace' ? t.lit : d.kind === 'heater' ? t.on : ({ heat: t.heating, cool: t.cooling, dry: t.dry, fan_only: t.fan, auto: t.auto }[st.mode] || t.on);
         const extra = st.target != null ? `<span class="sep"></span><span class="tg">${this._fmt(st.target)}°</span>` : st.power != null && !narrow ? `<span class="sep"></span><span class="tg">${Math.round(st.power)} W</span>` : '';
-        const html = `<span class="i">${svg(devIcon(d.kind, st))}</span>${narrow ? '' : `<span>${label}</span>`}${extra}`;
+        const html = this._design
+          ? `<span class="i">${svg(devIcon(d.kind, st))}</span><span>${this._esc(d.cfg.name || d.cfg.entity || '?')}</span>`
+          : `<span class="i">${svg(devIcon(d.kind, st))}</span>${narrow ? '' : `<span>${label}</span>`}${extra}`;
         if (d._html !== html) { d.el.innerHTML = html; d._html = html; d._sz = null; }
         if (!d._sz) d._sz = [d.el.offsetWidth, d.el.offsetHeight];
         const [w, h] = d._sz;
@@ -1609,6 +1748,355 @@ class HomeHeatmapCard extends HTMLElement {
     return String(s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
   }
 }
+
+// ---------- Editor visual ----------
+const ET = {
+  pt: {
+    tip: 'Toca num sensor ou equipamento para o escolher. Arrasta-o para o mudar de sítio — os equipamentos encostam-se sozinhos à parede mais próxima, virados para dentro da divisão.',
+    rooms: 'Divisões', devices: 'Equipamentos', add: 'Adicionar equipamento', del: 'Apagar este equipamento', general: 'Geral',
+    none: 'Escolhe uma divisão ou um equipamento na planta ou na lista acima.', name: 'Nome', sensor: 'Sensor de temperatura',
+    humidity: 'Sensor de humidade (opcional)', type: 'Tipo', entity: 'Entidade que liga/desliga (AC, interruptor…)', power: 'Sensor de potência (opcional)',
+    facing: 'Virado para', size: 'Largura (m)', outside: 'Sensor de temperatura exterior', min: 'Mínimo da escala de cores (vazio = automático)',
+    max: 'Máximo da escala de cores (vazio = automático)', names: 'Mostrar nomes das divisões na planta', ac: 'Ar condicionado',
+    heater: 'Aquecedor / toalheiro', fireplace: 'Lareira', up: 'Cima', down: 'Baixo', left: 'Esquerda', right: 'Direita',
+    noSensor: 'sem sensor', newDev: 'Novo equipamento', choose: '— escolher —',
+  },
+  en: {
+    tip: 'Tap a sensor or device to select it. Drag it to move it — devices snap to the nearest wall, facing into the room.',
+    rooms: 'Rooms', devices: 'Devices', add: 'Add device', del: 'Delete this device', general: 'General',
+    none: 'Pick a room or a device on the plan or in the list above.', name: 'Name', sensor: 'Temperature sensor',
+    humidity: 'Humidity sensor (optional)', type: 'Type', entity: 'Entity that turns it on/off (AC, switch…)', power: 'Power sensor (optional)',
+    facing: 'Facing', size: 'Width (m)', outside: 'Outside temperature sensor', min: 'Colour scale minimum (empty = automatic)',
+    max: 'Colour scale maximum (empty = automatic)', names: 'Show room names on the plan', ac: 'Air conditioner',
+    heater: 'Heater / towel rail', fireplace: 'Fireplace', up: 'Up', down: 'Down', left: 'Left', right: 'Right',
+    noSensor: 'no sensor', newDev: 'New device', choose: '— choose —',
+  },
+};
+
+const isTemp = (id, st) => id.startsWith('climate.') || (id.startsWith('sensor.') && (st.attributes?.device_class === 'temperature' || /°\s?[CF]/.test(st.attributes?.unit_of_measurement || '')));
+const isHum = (id, st) => id.startsWith('sensor.') && (st.attributes?.device_class === 'humidity' || (st.attributes?.unit_of_measurement === '%' && /humid/i.test(id)));
+const isPower = (id, st) => id.startsWith('sensor.') && (st.attributes?.device_class === 'power' || /^k?W$/.test(st.attributes?.unit_of_measurement || ''));
+const DEV_DOMAINS = ['climate', 'switch', 'light', 'fan', 'input_boolean', 'water_heater', 'humidifier', 'binary_sensor'];
+const isDev = (id) => DEV_DOMAINS.includes(id.split('.')[0]);
+
+const ECSS = `
+:host { display:block; }
+.ed { display:flex; flex-direction:column; gap:12px; font-family: var(--ha-font-family-body, system-ui, sans-serif); color: var(--primary-text-color); }
+.tip { margin:0; font-size:13px; line-height:1.45; color: var(--secondary-text-color); }
+.seg { display:flex; background: var(--secondary-background-color, rgba(0,0,0,.05)); border-radius:12px; padding:3px; }
+.seg button { flex:1; font:inherit; font-size:13px; font-weight:600; border:0; background:transparent; color:inherit; padding:8px 6px; border-radius:9px; cursor:pointer; }
+.seg button.on { background: var(--card-background-color, #fff); box-shadow:0 1px 4px rgba(0,0,0,.14); }
+.host { border:1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius:14px; overflow:hidden; }
+.lh { font-size:12px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; opacity:.7; margin:2px 2px 6px; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.chip { font:inherit; font-size:13px; border:1px solid var(--divider-color, rgba(0,0,0,.15)); background: var(--card-background-color, #fff); color:inherit; border-radius:999px; padding:6px 11px; cursor:pointer; }
+.chip.on { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+.chip.muted { opacity:.65; }
+.chip.add { border-style:dashed; }
+.form, .gform { display:flex; flex-direction:column; gap:10px; }
+.none { margin:0; font-size:13px; color: var(--secondary-text-color); }
+.fb label { display:flex; flex-direction:column; gap:4px; font-size:12.5px; font-weight:600; color: var(--secondary-text-color); margin-bottom:10px; }
+.fb input, .fb select { font:inherit; font-size:15px; padding:9px 10px; border-radius:8px; border:1px solid var(--divider-color, rgba(0,0,0,.2)); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.fb .cb { flex-direction:row; align-items:center; gap:8px; }
+.del { font:inherit; font-size:13px; font-weight:600; align-self:flex-start; border:1px solid var(--error-color, #db4437); color: var(--error-color, #db4437); background:transparent; border-radius:8px; padding:8px 12px; cursor:pointer; }
+details.gen { border-top:1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top:10px; }
+details.gen summary { cursor:pointer; font-weight:600; font-size:14px; margin-bottom:10px; }
+`;
+
+class HomeHeatmapCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._floor = 0;
+    this._sel = null;
+    this._hasForm = !!customElements.get('ha-form');
+  }
+  get _t() {
+    const l = String(this._hass?.locale?.language || this._hass?.language || 'en').toLowerCase();
+    return ET[l.startsWith('pt') ? 'pt' : 'en'];
+  }
+  setConfig(config) {
+    const json = JSON.stringify(config);
+    if (json === this._json) return;
+    this._json = json;
+    this._config = JSON.parse(json);
+    if (this._floor >= (this._config.floors?.length || 0)) this._floor = 0;
+    this._render();
+  }
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    if (this._card) this._card.hass = h;
+    this.shadowRoot.querySelectorAll('ha-form').forEach((f) => (f.hass = h));
+    if (first && this._config) this._render();
+  }
+  connectedCallback() {
+    this._ensureForm().then((ok) => {
+      if (ok !== this._hasForm) { this._hasForm = ok; this._renderForm(); this._renderGeneral(); }
+    });
+  }
+
+  async _ensureForm() {
+    if (customElements.get('ha-form')) return true;
+    try {
+      const helpers = await window.loadCardHelpers?.();
+      if (helpers) {
+        const c = await helpers.createCardElement({ type: 'entities', entities: [] });
+        await c?.constructor?.getConfigElement?.();
+      }
+    } catch (e) { /* sem ajudas do HA */ }
+    await Promise.race([customElements.whenDefined('ha-form'), new Promise((r) => setTimeout(r, 2000))]);
+    return !!customElements.get('ha-form');
+  }
+
+  _emit() {
+    this._json = JSON.stringify(this._config);
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: JSON.parse(this._json) }, bubbles: true, composed: true }));
+  }
+
+  _esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
+  }
+
+  _floorCfg() { return this._config.floors[this._floor]; }
+
+  _render() {
+    if (!this._config || !Array.isArray(this._config.floors)) return;
+    const t = this._t, floors = this._config.floors;
+    this.shadowRoot.innerHTML = `<style>${ECSS}</style>
+      <div class="ed">
+        <p class="tip">${t.tip}</p>
+        ${floors.length > 1 ? `<div class="seg">${floors.map((fl, i) => `<button data-f="${i}" class="${i === this._floor ? 'on' : ''}">${this._esc(fl.name || `Piso ${i}`)}</button>`).join('')}</div>` : ''}
+        <div class="host"></div>
+        <div class="lists"></div>
+        <div class="form"></div>
+        <details class="gen"><summary>${t.general}</summary><div class="gform"></div></details>
+      </div>`;
+    const $ = (q) => this.shadowRoot.querySelector(q);
+    $('.seg')?.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-f]');
+      if (!b) return;
+      this._floor = Number(b.dataset.f);
+      this._sel = null;
+      this._render();
+    });
+    $('.lists').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.act === 'add') return this._addDevice();
+      this._sel = { kind: b.dataset.k, index: Number(b.dataset.i) };
+      this._syncSel();
+    });
+    // planta em modo de desenho
+    const card = document.createElement('home-heatmap-card');
+    card.design = true;
+    try {
+      card.setConfig({ ...this._config, view: this._floor, controls: false, layout: 'stacked', remember_estimate: false });
+    } catch (e) {
+      $('.host').textContent = String(e.message || e);
+      return;
+    }
+    card.addEventListener('hh-select', (e) => {
+      const d = e.detail;
+      this._sel = d.kind ? { kind: d.kind, index: d.index } : null;
+      this._syncSel();
+    });
+    card.addEventListener('hh-move', (e) => {
+      const d = e.detail, fl = this._floorCfg();
+      if (d.kind === 'room') fl.rooms[d.index].sensor_position = d.position;
+      else {
+        const dv = fl.devices[d.index];
+        dv.position = d.position;
+        if (d.facing) dv.facing = d.facing;
+        delete dv.rotation;
+        delete dv.offset;
+      }
+      this._sel = { kind: d.kind, index: d.index };
+      this._emit();
+      this._syncSel();
+    });
+    if (this._hass) card.hass = this._hass;
+    $('.host').appendChild(card);
+    this._card = card;
+    this._syncSel();
+    this._renderGeneral();
+  }
+
+  _refreshCard() {
+    if (!this._card) return;
+    try { this._card.setConfig({ ...this._config, view: this._floor, controls: false, layout: 'stacked', remember_estimate: false }); } catch (e) { return; }
+    if (this._hass) this._card.hass = this._hass;
+    this._card.select(this._sel ? { ...this._sel, floor: this._floor } : null);
+  }
+
+  _syncSel() {
+    const t = this._t, fl = this._floorCfg() || {};
+    const s = this._sel;
+    const lists = this.shadowRoot.querySelector('.lists');
+    if (lists) {
+      lists.innerHTML = `<div class="lh">${t.rooms}</div><div class="chips">${(fl.rooms || []).map((r, i) => `<button class="chip ${s?.kind === 'room' && s.index === i ? 'on' : ''} ${r.sensor ? '' : 'muted'}" data-k="room" data-i="${i}">${this._esc(r.name || '?')}${r.sensor ? '' : ` · ${t.noSensor}`}</button>`).join('')}</div>
+        <div class="lh">${t.devices}</div><div class="chips">${(fl.devices || []).map((d, i) => `<button class="chip ${s?.kind === 'device' && s.index === i ? 'on' : ''}" data-k="device" data-i="${i}">${this._esc(d.name || d.entity || '?')}</button>`).join('')}<button class="chip add" data-act="add">+ ${t.add}</button></div>`;
+    }
+    this._card?.select(s ? { ...s, floor: this._floor } : null);
+    this._renderForm();
+  }
+
+  _addDevice() {
+    const fl = this._floorCfg();
+    fl.devices = fl.devices || [];
+    const w = Number(fl.width) || 10, d = Number(fl.depth) || 8;
+    fl.devices.push({ type: 'ac', name: this._t.newDev, position: [Math.round(w * 50) / 100, Math.round(d * 50) / 100], facing: 'down' });
+    this._sel = { kind: 'device', index: fl.devices.length - 1 };
+    this._emit();
+    this._refreshCard();
+    this._syncSel();
+  }
+
+  // formulário: ha-form do HA (com pesquisa de entidades) ou campos simples
+  _form(schema, data, onChange) {
+    const t = this._t;
+    if (this._hasForm) {
+      const f = document.createElement('ha-form');
+      const labels = Object.fromEntries(schema.map((x) => [x.name, x.label]));
+      f.computeLabel = (x) => labels[x.name] || x.name;
+      f.hass = this._hass;
+      f.data = data;
+      f.schema = schema.map(({ label, pick, ...rest }) => rest);
+      f.addEventListener('value-changed', (e) => onChange({ ...e.detail.value }));
+      return f;
+    }
+    const box = document.createElement('div');
+    box.className = 'fb';
+    const states = this._hass?.states || {};
+    for (const x of schema) {
+      const lab = document.createElement('label');
+      const val = data[x.name];
+      if (x.selector.entity) {
+        const ids = Object.keys(states).filter((id) => x.pick(id, states[id])).sort((a, b) => String(states[a].attributes?.friendly_name || a).localeCompare(String(states[b].attributes?.friendly_name || b)));
+        if (val && !ids.includes(val)) ids.unshift(val);
+        lab.innerHTML = `${this._esc(x.label)}<select data-n="${x.name}"><option value="">${t.choose}</option>${ids.map((id) => `<option value="${this._esc(id)}" ${id === val ? 'selected' : ''}>${this._esc(states[id]?.attributes?.friendly_name || id)} (${this._esc(id)})</option>`).join('')}</select>`;
+      } else if (x.selector.select) {
+        lab.innerHTML = `${this._esc(x.label)}<select data-n="${x.name}">${x.selector.select.options.map((o) => `<option value="${o.value}" ${o.value === val ? 'selected' : ''}>${this._esc(o.label)}</option>`).join('')}</select>`;
+      } else if (x.selector.boolean) {
+        lab.className = 'cb';
+        lab.innerHTML = `<input type="checkbox" data-n="${x.name}" ${val ? 'checked' : ''}>${this._esc(x.label)}`;
+      } else if (x.selector.number) {
+        lab.innerHTML = `${this._esc(x.label)}<input type="number" inputmode="decimal" step="${x.selector.number.step ?? 'any'}" data-n="${x.name}" value="${val ?? ''}">`;
+      } else {
+        lab.innerHTML = `${this._esc(x.label)}<input type="text" data-n="${x.name}" value="${this._esc(val ?? '')}">`;
+      }
+      box.appendChild(lab);
+    }
+    box.addEventListener('change', () => {
+      const out = {};
+      box.querySelectorAll('[data-n]').forEach((el) => {
+        const n = el.dataset.n;
+        if (el.type === 'checkbox') out[n] = el.checked;
+        else if (el.type === 'number') out[n] = el.value === '' ? undefined : Number(el.value);
+        else out[n] = el.value;
+      });
+      onChange(out);
+    });
+    return box;
+  }
+
+  _apply(target, data, keys) {
+    for (const k of keys) {
+      const v = data[k];
+      if (v === undefined || v === null || v === '' || (typeof v === 'number' && !isFinite(v))) delete target[k];
+      else target[k] = v;
+    }
+  }
+
+  _renderForm() {
+    const box = this.shadowRoot.querySelector('.form');
+    if (!box) return;
+    box.innerHTML = '';
+    const t = this._t, s = this._sel, fl = this._floorCfg();
+    if (!s || !fl) { box.innerHTML = `<p class="none">${t.none}</p>`; return; }
+    if (s.kind === 'room') {
+      const r = fl.rooms?.[s.index];
+      if (!r) return;
+      const schema = [
+        { name: 'name', label: t.name, selector: { text: {} } },
+        { name: 'sensor', label: t.sensor, pick: isTemp, selector: { entity: { filter: [{ domain: 'sensor', device_class: 'temperature' }, { domain: 'climate' }] } } },
+        { name: 'humidity', label: t.humidity, pick: isHum, selector: { entity: { filter: { domain: 'sensor', device_class: 'humidity' } } } },
+      ];
+      box.appendChild(this._form(schema, { name: r.name, sensor: r.sensor, humidity: r.humidity }, (d) => {
+        this._apply(r, d, ['name', 'sensor', 'humidity']);
+        this._emit();
+        this._refreshCard();
+        this._syncLists();
+      }));
+      return;
+    }
+    const dv = fl.devices?.[s.index];
+    if (!dv) return;
+    const schema = [
+      { name: 'name', label: t.name, selector: { text: {} } },
+      { name: 'type', label: t.type, selector: { select: { mode: 'dropdown', options: [{ value: 'ac', label: t.ac }, { value: 'heater', label: t.heater }, { value: 'fireplace', label: t.fireplace }] } } },
+      { name: 'entity', label: t.entity, pick: (id) => isDev(id), selector: { entity: { filter: { domain: DEV_DOMAINS } } } },
+      { name: 'power_entity', label: t.power, pick: isPower, selector: { entity: { filter: { domain: 'sensor', device_class: 'power' } } } },
+      { name: 'facing', label: t.facing, selector: { select: { mode: 'dropdown', options: [{ value: 'down', label: t.down }, { value: 'up', label: t.up }, { value: 'left', label: t.left }, { value: 'right', label: t.right }] } } },
+      { name: 'size', label: t.size, selector: { number: { min: 0.3, max: 2.5, step: 0.05, mode: 'box' } } },
+    ];
+    const data = { name: dv.name, type: kindOf(dv), entity: dv.entity, power_entity: dv.power_entity, facing: dv.facing || 'down', size: dv.size };
+    box.appendChild(this._form(schema, data, (d) => {
+      if (d.facing && d.facing !== dv.facing) delete dv.rotation;
+      this._apply(dv, d, ['name', 'type', 'entity', 'power_entity', 'facing', 'size']);
+      this._emit();
+      this._refreshCard();
+      this._syncLists();
+    }));
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = t.del;
+    del.addEventListener('click', () => {
+      fl.devices.splice(s.index, 1);
+      this._sel = null;
+      this._emit();
+      this._refreshCard();
+      this._syncSel();
+    });
+    box.appendChild(del);
+  }
+
+  _syncLists() {
+    // atualiza só os nomes nas listas, sem refazer o formulário (mantém o foco)
+    const fl = this._floorCfg(), t = this._t;
+    this.shadowRoot.querySelectorAll('.lists .chip[data-k]').forEach((b) => {
+      const i = Number(b.dataset.i);
+      if (b.dataset.k === 'room') {
+        const r = fl.rooms[i];
+        if (r) { b.textContent = `${r.name || '?'}${r.sensor ? '' : ` · ${t.noSensor}`}`; b.classList.toggle('muted', !r.sensor); }
+      } else {
+        const d = fl.devices[i];
+        if (d) b.textContent = d.name || d.entity || '?';
+      }
+    });
+  }
+
+  _renderGeneral() {
+    const box = this.shadowRoot.querySelector('.gform');
+    if (!box) return;
+    box.innerHTML = '';
+    const t = this._t, c = this._config;
+    const schema = [
+      { name: 'outside_sensor', label: t.outside, pick: isTemp, selector: { entity: { filter: [{ domain: 'sensor', device_class: 'temperature' }, { domain: 'weather' }, { domain: 'climate' }] } } },
+      { name: 'min_temp', label: t.min, selector: { number: { min: -10, max: 40, step: 0.5, mode: 'box' } } },
+      { name: 'max_temp', label: t.max, selector: { number: { min: -10, max: 45, step: 0.5, mode: 'box' } } },
+      { name: 'show_room_names', label: t.names, selector: { boolean: {} } },
+    ];
+    box.appendChild(this._form(schema, { outside_sensor: c.outside_sensor, min_temp: c.min_temp, max_temp: c.max_temp, show_room_names: !!c.show_room_names }, (d) => {
+      this._apply(c, d, ['outside_sensor', 'min_temp', 'max_temp']);
+      if (d.show_room_names) c.show_room_names = true; else delete c.show_room_names;
+      this._emit();
+      this._refreshCard();
+    }));
+  }
+}
+
+if (!customElements.get('home-heatmap-card-editor')) customElements.define('home-heatmap-card-editor', HomeHeatmapCardEditor);
 
 if (!customElements.get('home-heatmap-card')) {
   customElements.define('home-heatmap-card', HomeHeatmapCard);
