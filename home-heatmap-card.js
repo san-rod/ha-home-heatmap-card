@@ -3,20 +3,24 @@
  * Planta vista de cima com a temperatura estimada entre sensores, média da casa,
  * equipamentos animados (AC, aquecedores, lareira) e painel de controlo.
  */
-const VERSION = '0.7.1';
+const VERSION = '0.8.0';
+
+// seleção partilhada entre os cartões da página (temperatura/humidade e piso)
+const SYNC = { metric: null, view: undefined };
+const syncSend = (detail) => { Object.assign(SYNC, detail); window.dispatchEvent(new CustomEvent('home-heatmap-sync', { detail })); };
 
 const T = {
   pt: {
     avg: 'Média da casa', all: 'Todos', legend: 'Temperatura', estimate: 'Estimado entre sensores', outside: 'Exterior',
     devices: 'Equipamentos', rooms: 'Divisões', on: 'Ligado', off: 'Desligado', lit: 'Acesa', heating: 'A aquecer',
     cooling: 'A arrefecer', idle: 'Em pausa', fan: 'Ventilação', dry: 'Desumidificar', auto: 'Automático', unavailable: 'Indisponível',
-    nOn: (n) => (n === 1 ? '1 ligado' : `${n} ligados`), allOff: 'Tudo desligado', target: 'alvo', recenter: 'Recentrar', floor: 'Piso', outsideShort: 'Exterior', lastH: (h) => `últimas ${h} h`, devOn: 'ligado', devOff: 'desligado', mTemp: 'Temperatura', mHum: 'Humidade', avgHum: 'Humidade média', sunLeg: 'sol na fachada', cloudLeg: 'nublado', nightLeg: 'noite', srcWait: 'A procurar o cartão da planta neste painel…', srcMissing: 'Não encontrei nenhum cartão <b>custom:home-heatmap-card</b> nos painéis. Põe primeiro o cartão da planta, ou cola aqui o YAML dele (mudando só a linha <code>type:</code>).', compassTip: 'Norte, nascer e pôr do sol de hoje. No editor visual, arrasta a rosa para a rodar até o Norte ficar certo.',
+    nOn: (n) => (n === 1 ? '1 ligado' : `${n} ligados`), allOff: 'Tudo desligado', target: 'alvo', recenter: 'Recentrar', floor: 'Piso', outsideShort: 'Exterior', lastH: (h) => `últimas ${h} h`, devOn: 'ligado', devOff: 'desligado', mTemp: 'Temperatura', mHum: 'Humidade', avgHum: 'Humidade média', sunLeg: 'sol na fachada', cloudLeg: 'nublado', nightLeg: 'noite', sunNow: 'fachada ao sol', sunCloud: 'sol tapado', srcWait: 'A procurar o cartão da planta neste painel…', srcMissing: 'Não encontrei nenhum cartão <b>custom:home-heatmap-card</b> nos painéis. Põe primeiro o cartão da planta, ou cola aqui o YAML dele (mudando só a linha <code>type:</code>).', compassTip: 'Norte, nascer e pôr do sol de hoje. No editor visual, arrasta a rosa para a rodar até o Norte ficar certo.',
   },
   en: {
     avg: 'House average', all: 'All', legend: 'Room temperature', estimate: 'Estimated between sensors', outside: 'Outside',
     devices: 'Devices', rooms: 'Rooms', on: 'On', off: 'Off', lit: 'Lit', heating: 'Heating', cooling: 'Cooling', idle: 'Idle',
     fan: 'Fan', dry: 'Dry', auto: 'Auto', unavailable: 'Unavailable', nOn: (n) => `${n} on`, allOff: 'All off', target: 'target',
-    recenter: 'Recenter', floor: 'Floor', outsideShort: 'Outside', lastH: (h) => `last ${h} h`, devOn: 'on', devOff: 'off', mTemp: 'Temperature', mHum: 'Humidity', avgHum: 'Average humidity', sunLeg: 'sun on façade', cloudLeg: 'cloudy', nightLeg: 'night', srcWait: 'Looking for the floor plan card on this dashboard…', srcMissing: 'No <b>custom:home-heatmap-card</b> found on your dashboards. Add the floor plan card first, or paste its YAML here (changing only the <code>type:</code> line).', compassTip: 'North, today\'s sunrise and sunset. In the visual editor, drag the rose to rotate it until North is right.',
+    recenter: 'Recenter', floor: 'Floor', outsideShort: 'Outside', lastH: (h) => `last ${h} h`, devOn: 'on', devOff: 'off', mTemp: 'Temperature', mHum: 'Humidity', avgHum: 'Average humidity', sunLeg: 'sun on façade', cloudLeg: 'cloudy', nightLeg: 'night', sunNow: 'sunlit façade', sunCloud: 'sun behind clouds', srcWait: 'Looking for the floor plan card on this dashboard…', srcMissing: 'No <b>custom:home-heatmap-card</b> found on your dashboards. Add the floor plan card first, or paste its YAML here (changing only the <code>type:</code> line).', compassTip: 'North, today\'s sunrise and sunset. In the visual editor, drag the rose to rotate it until North is right.',
   },
 };
 
@@ -327,7 +331,7 @@ function buildGrid(fl, opts = {}) {
   // sensores: ponto de partida = célula livre mais próxima (de preferência na própria divisão)
   const sensors = [];
   fl.rooms.forEach((r, ri) => {
-    if (!r.cfg.sensor) return;
+    if (!r.cfg.sensor && !r.cfg.humidity) return;
     const gx = Math.floor(r.spos[0] / CS), gy = Math.floor(r.spos[1] / CS);
     let start = -1, best = Infinity;
     for (const pass of [(j) => inside[j] && !blocked[j] && room[j] === ri, (j) => inside[j] && !blocked[j], (j) => inside[j]]) {
@@ -392,8 +396,8 @@ class Device {
     this.acc = 0;
     this.state = { on: false };
     const s = Number(cfg.size);
-    if (this.kind === 'ac') { this.W = s > 0 ? s : 0.9; this.D = 0.2; }
-    else if (this.kind === 'heater') { this.W = s > 0 ? s : 0.8; this.D = 0.12; }
+    if (this.kind === 'ac') { this.W = s > 0 ? s : 1.05; this.D = 0.32; }
+    else if (this.kind === 'heater') { this.W = s > 0 ? s : 0.85; this.D = 0.18; }
     else { this.W = s > 0 ? s : 1.3; this.D = 0.45; }
   }
   local(px, py) {
@@ -457,37 +461,66 @@ class Device {
     } else this.acc = 0;
     this.step(dt);
     ctx.lineCap = 'round';
-    ctx.lineWidth = 0.035;
+    ctx.lineWidth = 0.05;
     for (const q of this.p) {
       const k = q.age / q.life;
-      ctx.strokeStyle = rgba(col, 0.75 * Math.sin(Math.PI * k));
+      ctx.strokeStyle = rgba(col, 0.85 * Math.sin(Math.PI * k));
       ctx.beginPath();
       ctx.moveTo(q.x, q.y);
-      ctx.lineTo(q.x - q.vx * 0.16, q.y - q.vy * 0.16);
+      ctx.lineTo(q.x - q.vx * 0.18, q.y - q.vy * 0.18);
+      ctx.stroke();
+    }
+    const on = this.state.on, idle = this.state.idle;
+    // brilho à volta do aparelho quando ligado (âmbar a pulsar devagar se estiver em pausa)
+    if (on) {
+      const pl = 0.5 + 0.5 * Math.sin(t * (run ? 3.2 : 1.5));
+      ctx.strokeStyle = run ? rgba(col, 0.22 + 0.38 * pl) : `rgba(245,158,11,${0.18 + 0.4 * pl})`;
+      ctx.lineWidth = 0.08 + 0.06 * pl;
+      ctx.beginPath();
+      ctx.roundRect(-W / 2 - 0.05, off - 0.05, W + 0.1, D + 0.1, 0.1);
+      ctx.stroke();
+    }
+    // palheta: abre e fecha enquanto sopra
+    if (run) {
+      const open = 0.05 + 0.06 * (0.5 + 0.5 * Math.sin(t * 1.7));
+      ctx.fillStyle = '#eef1f5';
+      ctx.strokeStyle = '#3b3f47';
+      ctx.lineWidth = 0.022;
+      ctx.beginPath();
+      ctx.moveTo(-W / 2 + 0.07, off + D - 0.02);
+      ctx.lineTo(W / 2 - 0.07, off + D - 0.02);
+      ctx.lineTo(W / 2 - 0.1, off + D + open);
+      ctx.lineTo(-W / 2 + 0.1, off + D + open);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
     }
     // corpo
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#3b3f47';
-    ctx.lineWidth = 0.022;
+    ctx.lineWidth = 0.032;
     ctx.beginPath();
-    ctx.roundRect(-W / 2, off, W, D, 0.05);
+    ctx.roundRect(-W / 2, off, W, D, 0.07);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#9aa1ab';
-    ctx.lineWidth = 0.014;
-    const flap = run ? 0.012 * Math.sin(t * 1.6) : 0;
-    for (const yy of [off + D - 0.06 + flap, off + D - 0.035 + flap]) {
+    // grelha (as riscas deslizam quando está a soprar)
+    ctx.strokeStyle = run ? rgba(col, 0.9) : '#9aa1ab';
+    ctx.lineWidth = 0.022;
+    if (run) { ctx.setLineDash([0.1, 0.07]); ctx.lineDashOffset = -t * 0.35; }
+    for (const yy of [off + D - 0.1, off + D - 0.055]) {
       ctx.beginPath();
-      ctx.moveTo(-W / 2 + 0.08, yy);
-      ctx.lineTo(W / 2 - 0.08, yy);
+      ctx.moveTo(-W / 2 + 0.1, yy);
+      ctx.lineTo(W / 2 - 0.1, yy);
       ctx.stroke();
     }
-    ctx.fillStyle = this.state.on ? (this.state.idle ? '#f59e0b' : rgba(col, 1)) : '#c3c7cd';
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    const blink = idle ? 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3)) : 1;
+    ctx.fillStyle = on ? (idle ? `rgba(245,158,11,${blink})` : rgba(col, 1)) : '#c3c7cd';
     ctx.beginPath();
-    ctx.arc(W / 2 - 0.09, off + 0.06, 0.028, 0, Math.PI * 2);
+    ctx.arc(W / 2 - 0.12, off + 0.09, 0.04, 0, Math.PI * 2);
     ctx.fill();
-    return run || this.p.length > 0;
+    return on || this.p.length > 0;
   }
   drawHeater(ctx, t, dt) {
     const { W, D, off } = this;
@@ -517,21 +550,30 @@ class Device {
         ctx.stroke();
       }
     }
-    ctx.fillStyle = on ? '#ffd2b8' : '#f4f5f7';
+    if (on) {
+      ctx.strokeStyle = `rgba(240,90,40,${0.2 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.6))})`;
+      ctx.lineWidth = 0.08 + 0.05 * (0.5 + 0.5 * Math.sin(t * 2.6));
+      ctx.beginPath();
+      ctx.roundRect(-W / 2 - 0.05, off - 0.05, W + 0.1, D + 0.1, 0.07);
+      ctx.stroke();
+    }
+    const hp = 0.5 + 0.5 * Math.sin(t * 2.6);
+    ctx.fillStyle = on ? `rgb(255,${Math.round(205 - 55 * hp)},${Math.round(175 - 75 * hp)})` : '#f4f5f7';
     ctx.strokeStyle = '#3b3f47';
-    ctx.lineWidth = 0.022;
+    ctx.lineWidth = 0.03;
     ctx.beginPath();
-    ctx.roundRect(-W / 2, off, W, D, 0.025);
+    ctx.roundRect(-W / 2, off, W, D, 0.035);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = on ? '#e8784a' : '#a9afb8';
-    ctx.lineWidth = 0.014;
+    ctx.lineWidth = 0.022;
     const n = Math.max(3, Math.round(W / 0.08));
     for (let i = 1; i < n; i++) {
       const x = -W / 2 + (i * W) / n;
+      // aletas: uma onda de calor percorre-as quando está ligado
+      ctx.strokeStyle = on ? `rgba(220,70,30,${0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4 - i * 0.7))})` : '#a9afb8';
       ctx.beginPath();
-      ctx.moveTo(x, off + 0.025);
-      ctx.lineTo(x, off + D - 0.025);
+      ctx.moveTo(x, off + 0.03);
+      ctx.lineTo(x, off + D - 0.03);
       ctx.stroke();
     }
     return on;
@@ -551,6 +593,13 @@ class Device {
       ctx.fill();
     }
     const bw = W * 0.62, by = off + 0.07, bh = D - 0.14;
+    if (on) {
+      ctx.strokeStyle = `rgba(255,120,30,${0.25 + 0.3 * fl})`;
+      ctx.lineWidth = 0.1;
+      ctx.beginPath();
+      ctx.roundRect(-W / 2 - 0.16, off - 0.06, W + 0.32, D + 0.36, 0.08);
+      ctx.stroke();
+    }
     // lareira
     ctx.fillStyle = '#d3ccc2';
     ctx.strokeStyle = '#3b3833';
@@ -748,6 +797,9 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .rc .t { font-size:17px; font-weight:650; letter-spacing:-.3px; font-variant-numeric:tabular-nums; }
 .rc .h { font-size:11px; font-weight:550; opacity:.62; display:flex; gap:2px; align-items:center; justify-content:center; margin-top:2px; }
 .rc .h svg { width:10px; height:10px; }
+.rc.nohum .t { display:none; }
+.rc.nohum .h { margin:0; font-size:12px; }
+.rc.nohum { opacity:.8; }
 .rc .n { font-size:9.5px; font-weight:600; opacity:.55; text-transform:uppercase; letter-spacing:.35px; margin-top:1px; }
 .rc.hl { box-shadow:0 0 0 2px var(--primary-color,#03a9f4), 0 4px 14px rgba(0,0,0,.15); }
 .dc { position:absolute; left:0; top:0; pointer-events:auto; cursor:pointer; display:flex; align-items:center; gap:6px; background:#fff; color:#1d2026;
@@ -778,6 +830,13 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .lbar { display:flex; align-items:center; gap:16px; padding:10px 16px 14px; flex-wrap:wrap; }
 .lg { display:flex; align-items:center; gap:14px; flex:1 1 260px; min-width:0; }
 .lg .k { font-size:11px; font-weight:700; letter-spacing:.9px; text-transform:uppercase; white-space:nowrap; }
+.lseg { display:none; flex:none; padding:2px; gap:2px; border-radius:10px; background:var(--secondary-background-color, rgba(0,0,0,.06)); }
+.tog .lseg { display:flex; }
+.tog .lg .k { display:none; }
+.lseg button { all:unset; cursor:pointer; font-size:11.5px; font-weight:600; padding:5px 10px; border-radius:8px; opacity:.7; white-space:nowrap; }
+.lseg button.on { opacity:1; background:var(--card-background-color, #fff); box-shadow:0 1px 3px rgba(0,0,0,.14); }
+.dc.run .i { animation: hhpulse 1.8s ease-out infinite; }
+@keyframes hhpulse { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--c) 60%, transparent); } 70% { box-shadow:0 0 0 7px color-mix(in srgb, var(--c) 0%, transparent); } 100% { box-shadow:0 0 0 0 transparent; } }
 .lg .sc { flex:1 1 auto; min-width:120px; }
 .lg .bar { height:8px; border-radius:5px; }
 .lg .ends { display:flex; justify-content:space-between; font-size:10.5px; opacity:.65; margin-top:3px; font-variant-numeric:tabular-nums; }
@@ -788,6 +847,9 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .compass { position:relative; order:2; flex:none; display:flex; align-items:center; gap:2px; margin:-8px 0 -10px auto; color:var(--primary-text-color); touch-action:none; }
 .compass > svg { display:block; width:64px; height:64px; overflow:visible; }
 .compass .cpc { display:flex; flex-direction:column; gap:1px; font-size:11px; font-weight:600; opacity:.8; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.compass .sl { display:flex; align-items:center; gap:4px; }
+.compass .sl i { width:12px; height:4px; border-radius:2px; background:#f5aa00; }
+.compass .sl i.cloud { background:repeating-linear-gradient(90deg, #828892 0 4px, transparent 4px 7px); }
 .design .compass { cursor:grab; }
 .design .compass.unset::after { content:'↻'; position:absolute; left:26px; top:22px; font-size:13px; opacity:.55; pointer-events:none; }
 .panelonly .panel { border:0 !important; width:auto !important; }
@@ -1055,6 +1117,8 @@ class HomeHeatmapCard extends HTMLElement {
       if (this._floors.some((f) => f.pendingImage && !f.resolving)) this._resolveImages();
       if (this._graphs && !this._hist && !this._histLoading) this._loadHistory();
       this._renderCompass();
+      const mk = Math.floor(Date.now() / 60e3);
+      if (this._hasPlan && mk !== this._mk) { this._mk = mk; this._dirty = true; this._kick(); }
     }
   }
 
@@ -1089,9 +1153,8 @@ class HomeHeatmapCard extends HTMLElement {
       for (const d of this._roomDevices(f, r)) { if (d.cfg.entity) ids.add(d.cfg.entity); if (d.cfg.power_entity) ids.add(d.cfg.power_entity); }
     }
     if (!ids.size) return;
-    let wid = this._config.weather_entity;
-    if (wid == null || wid === true) wid = h.states['weather.forecast_home'] ? 'weather.forecast_home' : Object.keys(h.states).find((k) => k.startsWith('weather.'));
-    if (wid) ids.add(String(wid));
+    const wid = this._weatherId();
+    if (wid) ids.add(wid);
     this._histLoading = true;
     try {
       const res = await h.callWS({ type: 'history/history_during_period', start_time: start.toISOString(), end_time: end.toISOString(), entity_ids: [...ids], minimal_response: true, no_attributes: true, significant_changes_only: false });
@@ -1153,7 +1216,7 @@ class HomeHeatmapCard extends HTMLElement {
           const i = Math.floor(y / CS) * M.gw + Math.floor(x / CS);
           return !M.inside[i] || !!M.out[i];
         };
-        const acc = new Map(), P = r.pts;
+        const acc = new Map(), P = r.pts, edges = [];
         for (let i = 0; i < P.length; i++) {
           const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
           const L = Math.hypot(bx - ax, by - ay);
@@ -1162,17 +1225,42 @@ class HomeHeatmapCard extends HTMLElement {
           if (pip((ax + bx) / 2 + nx * 0.15, (ay + by) / 2 + ny * 0.15, P)) { nx = -nx; ny = -ny; }
           const m = Math.max(2, Math.ceil(L / 0.4));
           let ext = 0;
+          const flags = [];
           for (let j = 0; j < m; j++) {
             const t = (j + 0.5) / m;
-            if (isOut(ax + (bx - ax) * t + nx * 0.9, ay + (by - ay) * t + ny * 0.9)) ext++;
+            const o = isOut(ax + (bx - ax) * t + nx * 0.9, ay + (by - ay) * t + ny * 0.9);
+            flags.push(o);
+            if (o) ext++;
           }
           const el = (ext / m) * L;
           if (el < 0.6) continue;
           const b = ((((Math.atan2(nx, -ny) * 180) / Math.PI - north) % 360) + 360) % 360;
+          // troços contínuos virados para fora (para desenhar o sol na planta)
+          for (let j = 0; j < m;) {
+            if (!flags[j]) { j++; continue; }
+            let k = j;
+            while (k + 1 < m && flags[k + 1]) k++;
+            const t0 = j / m, t1 = (k + 1) / m;
+            if ((t1 - t0) * L >= 0.5) {
+              const x0 = ax + (bx - ax) * t0, y0 = ay + (by - ay) * t0, x1 = ax + (bx - ax) * t1, y1 = ay + (by - ay) * t1;
+              // espessura da parede: anda para fora até sair das paredes
+              let off = 0.42;
+              const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+              for (let dd = 0.05; dd < 1.2; dd += 0.05) {
+                const X = mx + nx * dd, Y = my + ny * dd;
+                if (X < 0 || Y < 0 || X >= f.w || Y >= f.d) { off = dd; break; }
+                const i = Math.floor(Y / CS) * M.gw + Math.floor(X / CS);
+                if (!M.blocked[i] && (!M.inside[i] || M.out[i])) { off = dd + 0.12; break; }
+              }
+              edges.push({ x0, y0, x1, y1, nx, ny, b, off });
+            }
+            j = k + 1;
+          }
           const k = (Math.round(b / 15) * 15) % 360;
           acc.set(k, (acc.get(k) || 0) + el);
         }
         fac = [...acc].filter(([, len]) => len >= 0.8).map(([b, len]) => ({ b, len }));
+        r._facEdges = edges;
       }
     }
     return (r._fac = fac);
@@ -1205,7 +1293,7 @@ class HomeHeatmapCard extends HTMLElement {
     el.style.display = show ? '' : 'none';
     if (!show) return;
     const now = Date.now(), ll = this._latLon();
-    const key = `${north}|${Math.floor(now / 60e3)}|${ll}|${this._lang}`;
+    const key = `${north}|${Math.floor(now / 60e3)}|${ll}|${this._lang}|${this._sunLit}`;
     if (!force && key === this._compassKey) return;
     this._compassKey = key;
     const N = north ?? 0, C = 42, R = 25;
@@ -1221,8 +1309,10 @@ class HomeHeatmapCard extends HTMLElement {
         const icon = (az, up) => { const [x, y] = P(az, R + 9); return `<g transform="translate(${f2(x - 7)},${f2(y - 7)})"><circle cx="7" cy="7" r="7.5" fill="var(--card-background-color,#fff)"/><svg width="14" height="14" viewBox="0 0 24 24" style="color:${up ? '#eab308' : '#ea580c'}">${ICON.sun}</svg></g>`; };
         marks += icon(sd.riseAz, true) + icon(sd.setAz, false);
         const tm = (ms) => new Date(ms).toLocaleTimeString(this._hass?.locale?.language || this._lang, { hour: '2-digit', minute: '2-digit' });
-        cap = `<div class="cpc"><span><b style="color:#eab308">↑</b> ${tm(sd.rise)}</span><span><b style="color:#ea580c">↓</b> ${tm(sd.set)}</span></div>`;
+        cap = `<span><b style="color:#eab308">↑</b> ${tm(sd.rise)}</span><span><b style="color:#ea580c">↓</b> ${tm(sd.set)}</span>`;
       }
+      if (this._sunLit) cap += `<span class="sl"><i class="${this._sunLit}"></i>${this._sunLit === 'sun' ? this._t.sunNow : this._t.sunCloud}</span>`;
+      if (cap) cap = `<div class="cpc">${cap}</div>`;
       const sp = sunPos(now, ll[0], ll[1]);
       if (sp.alt > -0.833) { const [x, y] = P(sp.az, R); marks += `<circle cx="${f2(x)}" cy="${f2(y)}" r="4.5" fill="#fbbf24" stroke="var(--card-background-color,#fff)" stroke-width="2"/>`; }
     }
@@ -1263,6 +1353,62 @@ class HomeHeatmapCard extends HTMLElement {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  _weatherId() {
+    let wid = this._config.weather_entity;
+    if (wid === false) return null;
+    const st = this._hass?.states || {};
+    if (wid == null || wid === true) wid = st['weather.forecast_home'] ? 'weather.forecast_home' : Object.keys(st).find((k) => k.startsWith('weather.'));
+    return wid ? String(wid) : null;
+  }
+
+  _sunNow() {
+    const ll = this._latLon();
+    if (!ll || this._config.sun === false) return null;
+    const key = Math.floor(Date.now() / 60e3);
+    if (this._sunNowKey !== key) { this._sunNowKey = key; this._sunNowV = sunPos(Date.now(), ll[0], ll[1]); }
+    return this._sunNowV;
+  }
+
+  _weatherNow() {
+    const id = this._weatherId();
+    const st = id && this._hass?.states?.[id]?.state;
+    if (!st || st === 'unavailable' || st === 'unknown') return 1;
+    return WEATHER_SUN[st] ?? 0;
+  }
+
+  // fachadas com sol agora: faixa amarela por fora da parede (cinzenta tracejada se estiver nublado)
+  _drawSunFacades(ctx, f) {
+    if (this._config.sun_map === false) return false;
+    const sp = this._sunNow();
+    if (!sp || sp.alt < 0.5 || this._north(f) == null) return false;
+    const w = this._weatherNow();
+    let any = false;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const r of f.rooms) {
+      this._roomFacades(f, r);
+      for (const e of r._facEdges || []) {
+        const d = angDiff(sp.az, e.b);
+        if (d >= 85) continue;
+        any = true;
+        const k = Math.cos((d * Math.PI) / 180);
+        const x0 = e.x0 + e.nx * e.off, y0 = e.y0 + e.ny * e.off, x1 = e.x1 + e.nx * e.off, y1 = e.y1 + e.ny * e.off;
+        const line = (style, lw) => { ctx.strokeStyle = style; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+        if (w >= 0.25) {
+          const a = w >= 0.75 ? 1 : 0.6;
+          line(`rgba(251,191,36,${0.25 * a})`, 0.4);
+          line(`rgba(245,170,0,${(0.55 + 0.45 * k) * a})`, 0.15);
+        } else {
+          ctx.setLineDash([0.18, 0.14]);
+          line('rgba(130,136,146,.75)', 0.12);
+          ctx.setLineDash([]);
+        }
+      }
+    }
+    ctx.restore();
+    return any;
   }
 
   _sunTimeline(now) {
@@ -1370,11 +1516,14 @@ class HomeHeatmapCard extends HTMLElement {
   get _t() { return T[this._lang || 'pt']; }
 
   connectedCallback() {
+    if (!this._onSync) this._onSync = (e) => this._receiveSync(e.detail || {});
+    window.addEventListener('home-heatmap-sync', this._onSync);
     if (this._root && !this._ro) this._observe();
     this._kick();
     if (this._src?.state === 'ok') this._subscribeLovelace();
   }
   disconnectedCallback() {
+    if (this._onSync) window.removeEventListener('home-heatmap-sync', this._onSync);
     if (this._llUnsub) { Promise.resolve(this._llUnsub).then((u) => typeof u === 'function' && u()).catch(() => {}); this._llUnsub = null; }
     cancelAnimationFrame(this._raf);
     this._raf = 0;
@@ -1407,7 +1556,7 @@ class HomeHeatmapCard extends HTMLElement {
             </div>
             <div class="lbar">
               <div class="compass"></div>
-              <div class="lg"><div class="k"></div><div class="sc"><div class="bar"></div><div class="ends"><span class="e0"></span><span class="e1"></span><span class="e2"></span></div></div></div>
+              <div class="lg"><div class="k"></div><div class="lseg"><button data-m="temp"></button><button data-m="hum"></button></div><div class="sc"><div class="bar"></div><div class="ends"><span class="e0"></span><span class="e1"></span><span class="e2"></span></div></div></div>
             </div>
           </div>
           <div class="panel">
@@ -1427,32 +1576,32 @@ class HomeHeatmapCard extends HTMLElement {
     this._el = {
       plan: $('.plan'), canvas: $('canvas'), ov: $('.ov'), e0: $('.e0'), e1: $('.e1'), e2: $('.e2'),
       av: $('.av'), dot: $('.avg .big i'), fl: $('.avg .fl'), out: $('.avg .out'), devs: $('.devs'), dn: $('.dn'), rooms: $('.rooms'), panel: $('.panel'),
-      dsec: $('.dsec'), rsec: $('.rsec'), avgb: $('.avg'), seg: $('.seg:not(.mseg)'), mseg: $('.mseg'), toast: $('.toast'), glg: $('.glg'), compass: $('.compass'),
+      dsec: $('.dsec'), rsec: $('.rsec'), avgb: $('.avg'), seg: $('.panel .seg:not(.mseg)'), mseg: $('.mseg'), lseg: $('.lseg'), toast: $('.toast'), glg: $('.glg'), compass: $('.compass'),
     };
     if (this._mode === 'plan') this._el.panel.style.display = 'none';
-    if (this._mode !== 'rooms' || c.metric_toggle === false) { this._el.mseg.remove(); this._metric = 'temp'; }
-    this._metric = this._metric || (String(c.metric || '').startsWith('hum') ? 'hum' : 'temp');
+    const cfgMetric = String(c.metric || '').startsWith('hum') ? 'hum' : 'temp';
+    if (this._mode !== 'rooms' || c.metric_toggle === false) this._el.mseg.remove();
+    const mapToggle = this._hasPlan && !this._design && c.metric_toggle !== false;
+    if (mapToggle) this._root.classList.add('tog');
+    else { this._el.lseg.remove(); this._el.lseg = null; }
+    const canToggle = (this._mode === 'rooms' && c.metric_toggle !== false) || mapToggle;
+    if (!canToggle || this._mode === 'devices') this._metric = cfgMetric;
+    else this._metric = this._metric || (c.sync !== false && SYNC.metric) || cfgMetric;
+    if (!this._hasPlan && c.sync !== false && SYNC.view !== undefined && (SYNC.view === 'all' || this._floors.some((f) => f.index === SYNC.view))) this._view = SYNC.view;
     this._humLut = this._humLut || makeLUT(c.humidity_colors || ['#e9b44c', '#3f8fe0']);
     this._compassKey = null;
     this._el.compass.addEventListener('pointerdown', (e) => { if (this._design) this._startCompassDrag(e); });
-    this._el.mseg.addEventListener('click', (e) => {
+    const onMetric = (e) => {
       const b = e.target.closest('button[data-m]');
-      if (!b || b.dataset.m === this._metric) return;
-      this._metric = b.dataset.m;
-      this._syncMetric();
-      this._renderPanel();
-    });
+      if (b) this._setMetric(b.dataset.m, true);
+    };
+    this._el.mseg.addEventListener('click', onMetric);
+    this._el.lseg?.addEventListener('click', onMetric);
     this._ctx = this._el.canvas.getContext('2d');
     this.shadowRoot.querySelector('.lg .bar').style.background = lutGradient(this._lut);
     this._el.seg?.addEventListener('click', (e) => {
       const b = e.target.closest('button');
-      if (!b) return;
-      this._view = b.dataset.v === 'all' ? 'all' : Number(b.dataset.v);
-      this._syncSeg();
-      this._layoutFloors();
-      this._syncLayout();
-      this._fit(false);
-      this._renderPanel();
+      if (b) this._setView(b.dataset.v === 'all' ? 'all' : Number(b.dataset.v), true);
     });
     this._el.devs.addEventListener('click', (e) => this._onDevClick(e));
     this._el.devs.addEventListener('change', (e) => this._onDevChange(e));
@@ -1482,8 +1631,11 @@ class HomeHeatmapCard extends HTMLElement {
     q('.lg .k').textContent = t.legend;
     q('.avg .k').textContent = (this._mode !== 'devices' && this._config.title) || t.avg;
     q('.dh').textContent = (this._mode === 'devices' && this._config.title) || t.devices;
-    const ms = this._el.mseg?.querySelectorAll('button');
-    if (ms) { ms[0].textContent = t.mTemp; ms[1].textContent = t.mHum; }
+    for (const box of [this._el.mseg, this._el.lseg]) {
+      const ms = box?.querySelectorAll('button');
+      if (ms) { ms[0].textContent = t.mTemp; ms[1].textContent = t.mHum; }
+    }
+    this._syncLegend();
     this._syncMetric();
     q('.rh').textContent = t.rooms;
     const all = this._el.seg?.querySelector('[data-v="all"]');
@@ -1941,10 +2093,10 @@ class HomeHeatmapCard extends HTMLElement {
     if (min !== this._min || max !== this._max) { this._min = min; this._max = max; this._floors.forEach((f) => (f.dirtyHeat = true)); }
     const outT = c.outside_sensor ? this._num(c.outside_sensor, true) : null;
     if (outT !== this._outT) { this._outT = outT; this._floors.forEach((f) => (f.dirtyHeat = true)); }
+    this._outH = c.outside_humidity_sensor ? this._num(c.outside_humidity_sensor) : null;
+    if (this._metric === 'hum') this._floors.forEach((f) => (f.dirtyHeat = true));
     this._renderOutside();
-    this._el.e0.textContent = `${this._fmt(min)}°`;
-    this._el.e1.textContent = `${this._fmt((min + max) / 2)}°`;
-    this._el.e2.textContent = `${this._fmt(max)}°`;
+    this._syncLegend();
     this._renderPanel();
     this._dirty = true;
     this._kick();
@@ -1952,9 +2104,58 @@ class HomeHeatmapCard extends HTMLElement {
 
   _renderOutside() { /* o exterior aparece só na cor à volta da casa e no painel */ }
 
+  _syncLegend() {
+    const el = this._el;
+    if (!el?.e0) return;
+    const hm = this._metric === 'hum';
+    const [min, max] = hm ? this._humRange() : [this._min ?? 19, this._max ?? 24];
+    const u = hm ? '%' : '°', dg = hm ? 0 : 1;
+    el.e0.textContent = `${this._fmt(min, dg)}${u}`;
+    el.e1.textContent = `${this._fmt((min + max) / 2, dg)}${u}`;
+    el.e2.textContent = `${this._fmt(max, dg)}${u}`;
+    const bar = this.shadowRoot.querySelector('.lg .bar');
+    const lut = hm ? this._humLut : this._lut;
+    if (bar && bar._lut !== lut) { bar.style.background = lutGradient(lut); bar._lut = lut; }
+    el.lseg?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === this._metric));
+  }
+
+  _setMetric(m, send) {
+    m = m === 'hum' ? 'hum' : 'temp';
+    if (m === this._metric || !this._root) return;
+    this._metric = m;
+    this._syncMetric();
+    this._syncLegend();
+    this._floors.forEach((f) => { f.dirtyHeat = true; f.rooms.forEach((r) => (r._sz = null)); });
+    this._renderPanel();
+    this._dirty = true;
+    this._kick();
+    if (send && this._config.sync !== false) syncSend({ metric: m });
+  }
+
+  _setView(v, send) {
+    if (!this._root) return;
+    const ok = v === 'all' || this._floors.some((f) => f.index === v);
+    if (!ok || v === this._view) return;
+    this._view = v;
+    if (this._hasPlan) {
+      this._syncSeg();
+      this._layoutFloors();
+      this._syncLayout();
+      this._fit(false);
+    }
+    this._renderPanel();
+    if (send && this._config.sync !== false) syncSend({ view: v });
+  }
+
+  _receiveSync(d) {
+    if (this._design || !this._root || this._config?.sync === false) return;
+    if (d.metric && this._mode !== 'devices') this._setMetric(d.metric, false);
+    if (d.view !== undefined && this._floors.length > 1) this._setView(d.view, false);
+  }
+
   _averages() {
     const c = this._config;
-    if (this._mode === 'rooms' && this._metric === 'hum') {
+    if (this._mode !== 'devices' && this._metric === 'hum') {
       let sT = 0, sN = 0;
       const per = this._floors.map((f) => {
         const v = f.rooms.map((r) => r.hum).filter((x) => x != null);
@@ -2010,7 +2211,8 @@ class HomeHeatmapCard extends HTMLElement {
     const out = this._outT;
     this._el.out.innerHTML = c.outside_sensor ? `<span class="od" style="--c:${cssTemp(out, this._min, this._max, this._lut)}"></span><span>${t.outside} <b>${this._fmt(out)}°</b></span>` : '';
     // equipamentos
-    const shown = this._hasPlan ? this._floors.filter((f) => f.shown) : this._floors;
+    let shown = this._hasPlan ? this._floors.filter((f) => f.shown) : this._view === 'all' ? this._floors : this._floors.filter((f) => f.index === this._view);
+    if (!shown.length) shown = this._floors;
     const devs = shown.flatMap((f) => f.devices.map((d, i) => ({ d, f, i })));
     const multi = shown.length > 1;
     this._el.dsec.style.display = devs.length && this._mode !== 'rooms' ? '' : 'none';
@@ -2116,7 +2318,7 @@ class HomeHeatmapCard extends HTMLElement {
   _syncMetric() {
     this._el.mseg?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === this._metric));
     const t = this._t, k = this.shadowRoot.querySelector('.avg .k');
-    if (k && this._mode === 'rooms') k.textContent = this._metric === 'hum' ? t.avgHum : (this._config.title || t.avg);
+    if (k && this._mode !== 'devices') k.textContent = this._metric === 'hum' ? t.avgHum : (this._config.title || t.avg);
   }
 
   _syncSeg() {
@@ -2133,9 +2335,17 @@ class HomeHeatmapCard extends HTMLElement {
     this._raf = requestAnimationFrame((n) => this._frame(n));
   }
 
+  _humRange() {
+    const c = this._config;
+    const lo = Number(c.humidity_min ?? 30), hi = Number(c.humidity_max ?? 70);
+    return hi > lo ? [lo, hi] : [30, 70];
+  }
+
   _computeHeat(f) {
-    const g = f.grid, blend = this._blend, lut = this._lut;
-    const temps = g.sensors.map((sn) => f.rooms[sn.room].disp);
+    const hm = this._metric === 'hum';
+    const val = hm ? (r) => r.hum : (r) => r.disp;
+    const g = f.grid, blend = this._blend, lut = hm ? this._humLut : this._lut;
+    const temps = g.sensors.map((sn) => val(f.rooms[sn.room]));
     const { field, tmp, wsum, wtmp, gw, gh, kern, rad, inside } = g;
     field.fill(0);
     wsum.fill(0);
@@ -2149,7 +2359,7 @@ class HomeHeatmapCard extends HTMLElement {
       }
       const i = g.insideIdx[k];
       const tI = den > 0 ? num / den : null;
-      const tR = g.room[i] >= 0 ? f.rooms[g.room[i]].disp : null;
+      const tR = g.room[i] >= 0 ? val(f.rooms[g.room[i]]) : null;
       const v = tR == null ? tI : tI == null ? tR : tR + (tI - tR) * blend;
       if (v != null) { field[i] = v; wsum[i] = 1; }
     }
@@ -2168,8 +2378,8 @@ class HomeHeatmapCard extends HTMLElement {
       }
     }
     const data = g.img.data;
-    const min = this._min ?? 19, max = this._max ?? 24;
-    const outT = this._outT;
+    const [min, max] = hm ? this._humRange() : [this._min ?? 19, this._max ?? 24];
+    const outT = hm ? this._outH : this._outT;
     const outLi = outT != null ? lutIndex(outT, min, max) * 3 : 0;
     for (let y = 0; y < gh; y++) {
       for (let x = 0; x < gw; x++) {
@@ -2229,11 +2439,14 @@ class HomeHeatmapCard extends HTMLElement {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this._el.canvas.width, this._el.canvas.height);
     const { s, tx, ty } = this._vt;
+    let lit = false;
     for (const f of this._floors) {
       if (!f.shown) continue;
       // terreno à volta da casa com a cor da temperatura exterior
-      if (this._outT != null && this._config.outside_ground !== false) {
-        const li = lutIndex(this._outT, this._min, this._max) * 3, LUT = this._lut;
+      const hmG = this._metric === 'hum', outG = hmG ? this._outH : this._outT;
+      if (outG != null && this._config.outside_ground !== false) {
+        const [gMin, gMax] = hmG ? this._humRange() : [this._min, this._max];
+        const li = lutIndex(outG, gMin, gMax) * 3, LUT = hmG ? this._humLut : this._lut;
         const pad = 0.45 * s;
         const gx = dpr * (tx + f.ox * s - pad), gy = dpr * (ty + f.oy * s - pad);
         const gw = dpr * (f.w * s + 2 * pad), gh = dpr * (f.d * s + 2 * pad);
@@ -2304,7 +2517,10 @@ class HomeHeatmapCard extends HTMLElement {
         ctx.stroke();
       }
       }
+      if (this._drawSunFacades(ctx, f)) lit = true;
     }
+    const litK = lit ? (this._weatherNow() >= 0.25 ? 'sun' : 'cloud') : '';
+    if (litK !== this._sunLit) { this._sunLit = litK; this._renderCompass(true); }
     this._placeOverlays();
     this._dirty = false;
     if (busy) this._raf = requestAnimationFrame((n) => this._frame(n));
@@ -2324,10 +2540,12 @@ class HomeHeatmapCard extends HTMLElement {
         if (!f.shown) continue;
         r.el.style.transform = `translate(${X(r.spos[0])}px, ${Y(r.spos[1])}px) translate(-50%,-50%)`;
         const tt = r.el.firstElementChild;
-        const txt = r.temp == null ? '—' : `${this._fmt(r.temp)}°`;
+        const hmC = this._metric === 'hum';
+        r.el.classList.toggle('nohum', hmC && r.hum == null);
+        const txt = hmC ? (r.hum == null ? '—' : `${Math.round(r.hum)}%`) : r.temp == null ? '—' : `${this._fmt(r.temp)}°`;
         if (tt.textContent !== txt) { tt.textContent = txt; r._sz = null; }
         const h = r.el.children[1];
-        const ht = this._config.show_humidity && r.hum != null ? `${svg('drop')}${Math.round(r.hum)}%` : '';
+        const ht = hmC ? (r.temp != null ? `${this._fmt(r.temp)}°` : '') : this._config.show_humidity && r.hum != null ? `${svg('drop')}${Math.round(r.hum)}%` : '';
         if (h.innerHTML !== ht) { h.innerHTML = ht; h.style.display = ht ? '' : 'none'; r._sz = null; }
       }
     }
@@ -2343,6 +2561,18 @@ class HomeHeatmapCard extends HTMLElement {
         taken.push([cx - w / 2 - 4, cy - h / 2 - 4, cx + w / 2 + 4, cy + h / 2 + 4]);
       }
     }
+    // os próprios aparelhos também contam como ocupados (a etiqueta não os tapa)
+    for (const f of this._floors) {
+      if (!f.shown) continue;
+      for (const d of f.devices) {
+        const xs = [], ys = [];
+        for (const [lx, ly] of [[-d.W / 2 - 0.08, d.off - 0.08], [d.W / 2 + 0.08, d.off - 0.08], [-d.W / 2 - 0.08, d.off + d.D + 0.1], [d.W / 2 + 0.08, d.off + d.D + 0.1]]) {
+          const [wx, wy] = d.world(lx, ly);
+          xs.push(tx + (f.ox + wx) * s); ys.push(ty + (f.oy + wy) * s);
+        }
+        taken.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+      }
+    }
     const overlap = (a) => taken.reduce((sum, b) => sum + Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])), 0);
     for (const f of this._floors) {
       const X = (x) => tx + (f.ox + x) * s, Y = (y) => ty + (f.oy + y) * s;
@@ -2352,6 +2582,7 @@ class HomeHeatmapCard extends HTMLElement {
         d.el.style.display = show ? '' : 'none';
         if (!show) continue;
         d.el.style.setProperty('--c', devColor(d.kind, d.state));
+        d.el.classList.toggle('run', !!(d.state.on && !d.state.idle));
         const st = d.state, t = this._t;
         const label = st.idle ? t.idle : !st.on ? t.off : d.kind === 'fireplace' ? t.lit : d.kind === 'heater' ? t.on : ({ heat: t.heating, cool: t.cooling, dry: t.dry, fan_only: t.fan, auto: t.auto }[st.mode] || t.on);
         const extra = st.target != null ? `<span class="sep"></span><span class="tg">${this._fmt(st.target)}°</span>` : st.power != null && !narrow ? `<span class="sep"></span><span class="tg">${Math.round(st.power)} W</span>` : '';
@@ -2362,8 +2593,10 @@ class HomeHeatmapCard extends HTMLElement {
         if (!d._sz) d._sz = [d.el.offsetWidth, d.el.offsetHeight];
         const [w, h] = d._sz;
         const front = d.off + d.D + (d.kind === 'fireplace' ? 0.3 : 0.05);
-        const gapM = (h / 2 + 6) / s;
-        const side = (w / 2 + 8) / s;
+        // meia-largura da etiqueta medida nos eixos do aparelho (que pode estar rodado)
+        const ca = Math.abs(Math.cos(d.a)), sa = Math.abs(Math.sin(d.a));
+        const gapM = ((ca * h + sa * w) / 2 + 6) / s;
+        const side = ((ca * w + sa * h) / 2 + 8) / s;
         const cands = [[0, front + gapM], [side * 0.9, front + gapM], [-side * 0.9, front + gapM], [d.W / 2 + side, d.off + d.D / 2], [-(d.W / 2 + side), d.off + d.D / 2], [0, front + gapM + 0.8], [side, front + gapM + 0.8], [-side, front + gapM + 0.8]];
         let pos = null, best = Infinity;
         for (const [lx, ly] of cands) {

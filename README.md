@@ -12,7 +12,10 @@ A Home Assistant dashboard card that shows your house **from above as a live tem
 - **Heat map.** A continuous surface from blue (cold) to red (warm), estimated between sensors along paths through the house: heat flows freely through doorways and slowly through walls. Rooms without a sensor are estimated from their neighbours. The `estimate` option goes from *flat colour per room* (0) to *fully estimated* (1).
 - **Outside temperature.** The ground around the house and any terraces are coloured with the outdoor temperature.
 - **Averages.** House average (weighted by room area), per-floor averages and the outside temperature.
-- **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: airflow from the AC (orange when heating, blue when cooling), heat waves from heaters, flames and glow in the fireplace. An AC that is on but idle is shown in amber.
+- **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: the AC flap opens and closes, its grille moves and air flows out (orange when heating, blue when cooling); heaters glow with a wave running through their fins; the fireplace shows flames. A pulsing outline marks every device that is on, and an AC that is on but idle pulses slowly in amber.
+- **Humidity map.** A **Temperature / Humidity** switch next to the legend turns the whole map into a humidity map (dry in amber, humid in blue).
+- **Sun on the façades.** While the sun is up, the outside walls it is shining on are marked in yellow on the plan, in real time (grey and dashed when it is cloudy).
+- **Linked cards.** Switching between temperature and humidity, or choosing a floor, changes every card of the house on the page at once.
 - **Controls.** On/off switch for each device and − / + target temperature for climate entities.
 - **Responsive.** On a tablet or wide screen the plan is on the left and the controls on the right; on a phone the plan is on top and the controls below.
 - **Separate cards.** Put the plan, the devices and the room temperatures on separate cards if you prefer (see below).
@@ -187,13 +190,16 @@ Room outlines, walls and windows are edited in the code editor.
 | `north` | – | Where North points on the plan, in degrees clockwise from the top (`0` up, `90` right, `180` down, `270` left; `up`/`right`/`down`/`left` also work). |
 | `sunrise` / `sunset` | – | Alternative to `north`: the side of the plan where the sun rises (East) or sets (West). |
 | `compass` | `true` | Show the compass with sunrise and sunset next to the legend (when `north` is set). |
+| `sun_map` | `true` | Mark the façades that have sun right now on the plan. |
+| `outside_humidity_sensor` | – | Outdoor humidity entity: colours the ground around the house on the humidity map. |
+| `sync` | `true` | Follow (and send) the temperature/humidity and floor choices of the other cards on the page. `false` makes this card independent. |
 | `graphs` | `true` | Temperatures card: tiles with graphs. `false` shows the compact list. |
 | `hours_to_show` | `24` | Hours shown in the graphs. |
 | `history_refresh` | `5` | Minutes between history refreshes. |
-| `metric` | `temperature` | Temperatures card: value shown first, `temperature` or `humidity`. |
+| `metric` | `temperature` | Value shown first on the map and the temperatures card: `temperature` or `humidity`. |
 | `metric_toggle` | `true` | Show the Temperature / Humidity switch. |
-| `humidity_min` / `humidity_max` | `30` / `70` | Colour range of the humidity graphs. |
-| `humidity_colors` | `['#e9b44c', '#3f8fe0']` | Colours of the humidity graphs, from dry to humid. |
+| `humidity_min` / `humidity_max` | `30` / `70` | Colour range of the humidity map and graphs. |
+| `humidity_colors` | `['#e9b44c', '#3f8fe0']` | Colours of the humidity map and graphs, from dry to humid. |
 | `sun` | `true` | Show sun, cloud and night bands on the graphs. |
 | `weather_entity` | auto | Weather entity used for clouds; `false` ignores the weather. |
 | `latitude` / `longitude` | from Home Assistant | Location used for the sun. |
