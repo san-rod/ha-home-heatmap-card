@@ -3,7 +3,7 @@
  * Planta vista de cima com a temperatura estimada entre sensores, média da casa,
  * equipamentos animados (AC, aquecedores, lareira) e painel de controlo.
  */
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 const T = {
   pt: {
@@ -21,34 +21,53 @@ const T = {
 };
 
 // ---------- Cores ----------
-const STOPS = [
-  [0.0, '#6b9be8'],
-  [0.25, '#5ec5cf'],
-  [0.5, '#9dd9a5'],
-  [0.75, '#f2d684'],
-  [1.0, '#f39f5c'],
-];
-const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const LUT = (() => {
+// Degradê entre as cores dadas (por defeito azul → vermelho), interpolado em OKLab para não ficar baço a meio
+const DEFAULT_COLORS = ['#6d9ef0', '#ee6658'];
+const hex = (h) => {
+  const x = String(h).trim().replace('#', '');
+  const v = x.length === 3 ? x.split('').map((c) => c + c).join('') : x;
+  return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
+};
+const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const toSrgb = (c) => Math.round(255 * Math.max(0, Math.min(1, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
+function rgbToOklab([r, g, b]) {
+  r = toLin(r); g = toLin(g); b = toLin(b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function oklabToRgb([L, A, B]) {
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return [toSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)];
+}
+function makeLUT(colors) {
+  const cols = (Array.isArray(colors) && colors.length >= 2 ? colors : DEFAULT_COLORS).map((c) => rgbToOklab(hex(c)));
   const out = new Uint8ClampedArray(256 * 3);
-  const st = STOPS.map(([p, c]) => [p, hex(c)]);
   for (let i = 0; i < 256; i++) {
-    const k = i / 255;
-    let j = 1;
-    while (j < st.length - 1 && k > st[j][0]) j++;
-    const [p0, c0] = st[j - 1], [p1, c1] = st[j];
-    const f = Math.min(1, Math.max(0, (k - p0) / (p1 - p0)));
-    for (let c = 0; c < 3; c++) out[i * 3 + c] = c0[c] + (c1[c] - c0[c]) * f;
+    const k = (i / 255) * (cols.length - 1);
+    const j = Math.min(cols.length - 2, Math.floor(k)), f = k - j;
+    const lab = [0, 1, 2].map((q) => cols[j][q] + (cols[j + 1][q] - cols[j][q]) * f);
+    const rgb = oklabToRgb(lab);
+    out[i * 3] = rgb[0]; out[i * 3 + 1] = rgb[1]; out[i * 3 + 2] = rgb[2];
   }
   return out;
-})();
+}
+const DEFAULT_LUT = makeLUT(DEFAULT_COLORS);
 function lutIndex(t, min, max) {
   return Math.max(0, Math.min(255, Math.round(((t - min) / (max - min || 1)) * 255)));
 }
-function cssTemp(t, min, max) {
+function cssTemp(t, min, max, lut = DEFAULT_LUT) {
   if (t == null || !isFinite(t)) return '#b8bcc4';
   const i = lutIndex(t, min, max) * 3;
-  return `rgb(${LUT[i]},${LUT[i + 1]},${LUT[i + 2]})`;
+  return `rgb(${lut[i]},${lut[i + 1]},${lut[i + 2]})`;
+}
+function lutGradient(lut) {
+  const st = [];
+  for (let k = 0; k <= 8; k++) { const i = Math.round((k / 8) * 255) * 3; st.push(`rgb(${lut[i]},${lut[i + 1]},${lut[i + 2]}) ${k * 12.5}%`); }
+  return `linear-gradient(90deg, ${st.join(',')})`;
 }
 
 // ---------- Geometria ----------
@@ -157,7 +176,8 @@ function autoWalls(polys, openings) {
 
 // ---------- Grelha de difusão (estimativa entre sensores) ----------
 const CS = 0.1; // 10 cm
-function dijkstra(gw, gh, pass, start) {
+// Caminho mais curto pela casa; atravessar parede custa "resist" vezes mais (o calor passa, mas devagar)
+function dijkstra(gw, gh, inside, blocked, resist, start) {
   const N = gw * gh;
   const dist = new Float32Array(N).fill(Infinity);
   let cap = 1024, hi = new Int32Array(cap), hd = new Float32Array(cap), n = 0;
@@ -191,7 +211,6 @@ function dijkstra(gw, gh, pass, start) {
   };
   dist[start] = 0;
   push(start, 0);
-  const D2 = Math.SQRT2;
   while (n) {
     const [i, d] = pop();
     if (d > dist[i]) continue;
@@ -202,9 +221,9 @@ function dijkstra(gw, gh, pass, start) {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
         const j = ny * gw + nx;
-        if (!pass[j]) continue;
-        if (dx && dy && (!pass[y * gw + nx] || !pass[ny * gw + x])) continue;
-        const nd = d + (dx && dy ? D2 : 1);
+        if (!inside[j]) continue;
+        if (dx && dy && (!inside[y * gw + nx] || !inside[ny * gw + x])) continue;
+        const nd = d + (dx && dy ? Math.SQRT2 : 1) * (blocked[j] ? resist : 1);
         if (nd < dist[j]) { dist[j] = nd; push(j, nd); }
       }
     }
@@ -212,7 +231,8 @@ function dijkstra(gw, gh, pass, start) {
   return dist;
 }
 
-function buildGrid(fl) {
+function buildGrid(fl, opts = {}) {
+  const resist = Math.max(1, Number(opts.resist ?? 8));
   const gw = Math.ceil(fl.w / CS), gh = Math.ceil(fl.d / CS), N = gw * gh;
   const room = new Int16Array(N).fill(-1);
   const blocked = new Uint8Array(N);
@@ -246,54 +266,48 @@ function buildGrid(fl) {
       }
     }
   }
-  const pass = new Uint8Array(N);
-  const passIdx = [];
-  for (let i = 0; i < N; i++) if (room[i] >= 0 && !blocked[i]) { pass[i] = 1; passIdx.push(i); }
-  // célula válida mais próxima para as células por baixo das paredes
-  const fill = new Int32Array(N).fill(-1);
-  const q = [];
-  for (const i of passIdx) { fill[i] = i; q.push(i); }
-  for (let h = 0; h < q.length; h++) {
-    const i = q[h], x = i % gw, y = (i / gw) | 0;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
-      const j = ny * gw + nx;
-      if (fill[j] >= 0 || room[j] < 0) continue;
-      fill[j] = fill[i];
-      q.push(j);
-    }
-  }
-  // sensores
+  const inside = new Uint8Array(N);
+  const insideIdx = [];
+  for (let i = 0; i < N; i++) if (room[i] >= 0) { inside[i] = 1; insideIdx.push(i); }
+  // sensores: ponto de partida = célula livre mais próxima (de preferência na própria divisão)
   const sensors = [];
   fl.rooms.forEach((r, ri) => {
     if (!r.cfg.sensor) return;
-    let gx = Math.floor(r.spos[0] / CS), gy = Math.floor(r.spos[1] / CS);
+    const gx = Math.floor(r.spos[0] / CS), gy = Math.floor(r.spos[1] / CS);
     let start = -1, best = Infinity;
-    for (let R = 0; R < 40 && start < 0; R++) {
-      for (let yy = gy - R; yy <= gy + R; yy++) {
-        for (let xx = gx - R; xx <= gx + R; xx++) {
-          if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
-          const j = yy * gw + xx;
-          if (!pass[j] || room[j] !== ri) continue;
-          const d = (xx - gx) ** 2 + (yy - gy) ** 2;
-          if (d < best) { best = d; start = j; }
+    for (const pass of [(j) => inside[j] && !blocked[j] && room[j] === ri, (j) => inside[j] && !blocked[j], (j) => inside[j]]) {
+      for (let R = 0; R < 60 && start < 0; R++) {
+        for (let yy = gy - R; yy <= gy + R; yy++) {
+          for (let xx = gx - R; xx <= gx + R; xx++) {
+            if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+            const j = yy * gw + xx;
+            if (!pass(j)) continue;
+            const dd = (xx - gx) ** 2 + (yy - gy) ** 2;
+            if (dd < best) { best = dd; start = j; }
+          }
         }
       }
+      if (start >= 0) break;
     }
     if (start < 0) return;
-    const dist = dijkstra(gw, gh, pass, start);
-    const w = new Float32Array(passIdx.length);
-    passIdx.forEach((i, k) => {
+    const dist = dijkstra(gw, gh, inside, blocked, resist, start);
+    const w = new Float32Array(insideIdx.length);
+    insideIdx.forEach((i, k) => {
       const d = dist[i];
-      w[k] = isFinite(d) ? 1 / Math.pow(d * CS + 0.35, 2.4) : 0;
+      w[k] = isFinite(d) ? 1 / Math.pow(d * CS + 0.5, 2) : 0;
     });
     sensors.push({ room: ri, w });
   });
+  // núcleo gaussiano para suavizar a superfície
+  const sigma = Math.max(0.05, Number(opts.smooth ?? 0.35)) / CS;
+  const rad = Math.ceil(sigma * 2.5);
+  const kern = new Float32Array(rad * 2 + 1);
+  for (let k = -rad; k <= rad; k++) kern[k + rad] = Math.exp(-(k * k) / (2 * sigma * sigma));
   const canvas = document.createElement('canvas');
   canvas.width = gw;
   canvas.height = gh;
-  return { gw, gh, room, out, pass, passIdx, fill, sensors, canvas, ctx: canvas.getContext('2d'), img: canvas.getContext('2d').createImageData(gw, gh), field: new Float32Array(N) };
+  const ctx = canvas.getContext('2d');
+  return { gw, gh, room, out, inside, insideIdx, sensors, kern, rad, canvas, ctx, img: ctx.createImageData(gw, gh), field: new Float32Array(N), tmp: new Float32Array(N), wsum: new Float32Array(N), wtmp: new Float32Array(N) };
 }
 
 // ---------- Equipamentos (vista de cima) ----------
@@ -656,7 +670,7 @@ ha-card { display:block; overflow:hidden; position:relative; container-type:inli
 .lg { display:flex; align-items:center; gap:14px; flex:1 1 260px; min-width:0; }
 .lg .k { font-size:11px; font-weight:700; letter-spacing:.9px; text-transform:uppercase; white-space:nowrap; }
 .lg .sc { flex:1 1 auto; min-width:120px; }
-.lg .bar { height:8px; border-radius:5px; background:linear-gradient(90deg, ${STOPS.map(([p, c]) => `${c} ${p * 100}%`).join(',')}); }
+.lg .bar { height:8px; border-radius:5px; }
 .lg .ends { display:flex; justify-content:space-between; font-size:10.5px; opacity:.65; margin-top:3px; font-variant-numeric:tabular-nums; }
 .est { display:flex; align-items:center; gap:10px; font-size:12px; opacity:.85; flex:0 1 auto; }
 .est input { width:110px; accent-color: var(--primary-color,#03a9f4); }
@@ -787,15 +801,16 @@ class HomeHeatmapCard extends HTMLElement {
     if (!config || !Array.isArray(config.floors) || !config.floors.length) throw new Error('home-heatmap-card: "floors" is required');
     config.floors.forEach((f) => (f.rooms || []).forEach(roomPoints));
     config = JSON.parse(JSON.stringify(config));
-    this._config = { height: 560, estimate: 0.75, show_humidity: true, show_room_names: false, device_labels: 'active', controls: true, layout: 'auto', ...config };
+    this._config = { height: 560, estimate: 1, show_humidity: true, show_room_names: false, device_labels: 'active', controls: true, layout: 'auto', ...config };
     const v = this._config.view;
     this._view = v == null || v === 'all' ? 'all' : Number(v) || 0;
     let est = Number(this._config.estimate);
     try {
-      const s = localStorage.getItem('home-heatmap-card:estimate');
+      const s = localStorage.getItem('home-heatmap-card:estimate2');
       if (s != null && this._config.remember_estimate !== false) est = Number(s);
     } catch (e) { /* sem armazenamento */ }
-    this._blend = Math.max(0, Math.min(1, isFinite(est) ? est : 0.75));
+    this._blend = Math.max(0, Math.min(1, isFinite(est) ? est : 1));
+    this._lut = makeLUT(this._config.colors);
     this._build();
   }
 
@@ -873,9 +888,10 @@ class HomeHeatmapCard extends HTMLElement {
     if (c.controls === false) this._el.panel.style.display = 'none';
     this._ctx = this._el.canvas.getContext('2d');
     this._el.est.value = this._blend;
+    this.shadowRoot.querySelector('.lg .bar').style.background = lutGradient(this._lut);
     this._el.est.addEventListener('input', () => {
       this._blend = Number(this._el.est.value);
-      try { localStorage.setItem('home-heatmap-card:estimate', String(this._blend)); } catch (e) { /* */ }
+      try { localStorage.setItem('home-heatmap-card:estimate2', String(this._blend)); } catch (e) { /* */ }
       this._floors.forEach((f) => (f.dirtyHeat = true));
       this._kick();
     });
@@ -961,7 +977,7 @@ class HomeHeatmapCard extends HTMLElement {
       if (String(f.image).startsWith('media-source://')) fl.pendingImage = String(f.image); // resolvido quando houver hass
       else this._setImage(fl, String(f.image));
     }
-    fl.grid = buildGrid(fl);
+    fl.grid = buildGrid(fl, this._gridOpts());
     const near = (x, y) => {
       let best = 0.08, bd = Infinity;
       for (const p of wallPolys) {
@@ -1001,6 +1017,10 @@ class HomeHeatmapCard extends HTMLElement {
       dv.el = el;
     }
     return fl;
+  }
+
+  _gridOpts() {
+    return { resist: this._config.wall_resistance, smooth: this._config.smoothing };
   }
 
   _setImage(fl, url) {
@@ -1260,7 +1280,7 @@ class HomeHeatmapCard extends HTMLElement {
         const index = f.rooms.indexOf(item.r);
         if (!moved) return this._emitDesign('hh-select', 'room', f, index);
         item.r.spos = item.r.spos.map(r2);
-        f.grid = buildGrid(f);
+        f.grid = buildGrid(f, this._gridOpts());
         f.dirtyHeat = true;
         this._dirty = true;
         this._kick();
@@ -1352,7 +1372,8 @@ class HomeHeatmapCard extends HTMLElement {
       for (const d of f.devices) d.state = resolveState(d.cfg, this._hass);
     }
     // escala
-    let min = Number(c.min_temp), max = Number(c.max_temp);
+    const auto = c.scale === 'auto';
+    let min = Number(c.min_temp ?? (auto ? NaN : 19)), max = Number(c.max_temp ?? (auto ? NaN : 24));
     if (!isFinite(min) || !isFinite(max)) {
       const lo = all.length ? Math.min(...all) : 16, hi = all.length ? Math.max(...all) : 26;
       const span = Math.max(Number(c.min_span ?? 4), hi - lo);
@@ -1376,7 +1397,7 @@ class HomeHeatmapCard extends HTMLElement {
     const c = this._config, t = this._t;
     const has = !!c.outside_sensor;
     const v = this._outT;
-    const col = cssTemp(v, this._min, this._max);
+    const col = cssTemp(v, this._min, this._max, this._lut);
     this._el.oc.style.display = has && c.outside_chip !== false ? '' : 'none';
     this._el.oc.style.setProperty('--c', col);
     this._el.oc.dataset.e = c.outside_sensor || '';
@@ -1437,10 +1458,10 @@ class HomeHeatmapCard extends HTMLElement {
     const c = this._config, t = this._t;
     const { avg, per } = this._averages();
     this._el.av.textContent = avg == null ? '—' : `${this._fmt(avg)}°`;
-    this._el.dot.style.setProperty('--c', cssTemp(avg, this._min ?? 16, this._max ?? 26));
+    this._el.dot.style.setProperty('--c', cssTemp(avg, this._min ?? 19, this._max ?? 24, this._lut));
     this._el.fl.innerHTML = per.length > 1 ? per.map((p) => `<span>${this._esc(p.name)} <b>${p.v == null ? '—' : `${this._fmt(p.v)}°`}</b></span>`).join('') : '';
     const out = this._outT;
-    this._el.out.innerHTML = c.outside_sensor ? `<span class="od" style="--c:${cssTemp(out, this._min, this._max)}"></span><span>${t.outside} <b>${this._fmt(out)}°</b></span>` : '';
+    this._el.out.innerHTML = c.outside_sensor ? `<span class="od" style="--c:${cssTemp(out, this._min, this._max, this._lut)}"></span><span>${t.outside} <b>${this._fmt(out)}°</b></span>` : '';
     // equipamentos
     const shown = this._floors.filter((f) => f.shown);
     const devs = shown.flatMap((f) => f.devices.map((d, i) => ({ d, f, i })));
@@ -1462,7 +1483,7 @@ class HomeHeatmapCard extends HTMLElement {
     }).join('');
     // divisões
     this._el.rooms.innerHTML = shown.flatMap((f) => f.rooms.filter((r) => r.cfg.sensor).map((r) =>
-      `<div class="rm${this._hl === r.key ? ' hl' : ''}" data-e="${this._esc(r.cfg.sensor)}" data-k="${r.key}" style="--c:${cssTemp(r.temp, this._min, this._max)}"><i></i><span class="nm">${this._esc(r.cfg.name || '')}</span><span class="v">${r.temp == null ? '—' : `${this._fmt(r.temp)}°`}${c.show_humidity && r.hum != null ? `<small>${Math.round(r.hum)}%</small>` : ''}</span></div>`)).join('');
+      `<div class="rm${this._hl === r.key ? ' hl' : ''}" data-e="${this._esc(r.cfg.sensor)}" data-k="${r.key}" style="--c:${cssTemp(r.temp, this._min, this._max, this._lut)}"><i></i><span class="nm">${this._esc(r.cfg.name || '')}</span><span class="v">${r.temp == null ? '—' : `${this._fmt(r.temp)}°`}${c.show_humidity && r.hum != null ? `<small>${Math.round(r.hum)}%</small>` : ''}</span></div>`)).join('');
   }
 
   _devAt(key) {
@@ -1520,43 +1541,67 @@ class HomeHeatmapCard extends HTMLElement {
   }
 
   _computeHeat(f) {
-    const g = f.grid, blend = this._blend;
-    const temps = g.sensors.map((s) => f.rooms[s.room].disp);
-    const field = g.field;
-    for (let k = 0; k < g.passIdx.length; k++) {
+    const g = f.grid, blend = this._blend, lut = this._lut;
+    const temps = g.sensors.map((sn) => f.rooms[sn.room].disp);
+    const { field, tmp, wsum, wtmp, gw, gh, kern, rad, inside } = g;
+    field.fill(0);
+    wsum.fill(0);
+    for (let k = 0; k < g.insideIdx.length; k++) {
       let num = 0, den = 0;
-      for (let s = 0; s < g.sensors.length; s++) {
-        const tv = temps[s];
+      for (let q = 0; q < g.sensors.length; q++) {
+        const tv = temps[q];
         if (tv == null) continue;
-        const w = g.sensors[s].w[k];
+        const w = g.sensors[q].w[k];
         num += w * tv; den += w;
       }
+      const i = g.insideIdx[k];
       const tI = den > 0 ? num / den : null;
-      const i = g.passIdx[k];
       const tR = f.rooms[g.room[i]].disp;
       const v = tR == null ? tI : tI == null ? tR : tR + (tI - tR) * blend;
-      field[i] = v == null ? NaN : v;
+      if (v != null) { field[i] = v; wsum[i] = 1; }
+    }
+    // suavização gaussiana só dentro da casa (convolução normalizada): superfície contínua entre divisões
+    for (let y = 0; y < gh; y++) {
+      const row = y * gw;
+      for (let x = 0; x < gw; x++) {
+        let a = 0, b = 0;
+        for (let k = -rad; k <= rad; k++) {
+          const xx = x + k;
+          if (xx < 0 || xx >= gw) continue;
+          const j = row + xx, kw = kern[k + rad] * wsum[j];
+          a += field[j] * kw; b += kw;
+        }
+        tmp[row + x] = a; wtmp[row + x] = b;
+      }
     }
     const data = g.img.data;
-    const min = this._min ?? 16, max = this._max ?? 26;
+    const min = this._min ?? 19, max = this._max ?? 24;
     const outT = this._outT;
     const outLi = outT != null ? lutIndex(outT, min, max) * 3 : 0;
-    for (let i = 0; i < g.room.length; i++) {
-      const o = i * 4;
-      if (g.room[i] < 0) {
-        if (g.out[i] && outT != null) {
-          data[o] = LUT[outLi] * 0.6 + 102; data[o + 1] = LUT[outLi + 1] * 0.6 + 102; data[o + 2] = LUT[outLi + 2] * 0.6 + 102; data[o + 3] = 255;
-        } else data[o + 3] = 0;
-        continue;
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        const i = y * gw + x, o = i * 4;
+        if (!inside[i]) {
+          if (g.out[i] && outT != null) {
+            data[o] = lut[outLi] * 0.6 + 102; data[o + 1] = lut[outLi + 1] * 0.6 + 102; data[o + 2] = lut[outLi + 2] * 0.6 + 102; data[o + 3] = 255;
+          } else data[o + 3] = 0;
+          continue;
+        }
+        let a = 0, b = 0;
+        for (let k = -rad; k <= rad; k++) {
+          const yy = y + k;
+          if (yy < 0 || yy >= gh) continue;
+          const j = yy * gw + x, kw = kern[k + rad];
+          a += tmp[j] * kw; b += wtmp[j] * kw;
+        }
+        if (b <= 1e-6) { data[o + 3] = 0; continue; }
+        const li = lutIndex(a / b, min, max) * 3;
+        data[o] = lut[li]; data[o + 1] = lut[li + 1]; data[o + 2] = lut[li + 2]; data[o + 3] = 255;
       }
-      if (g.fill[i] < 0) { data[o + 3] = 0; continue; }
-      const v = field[g.fill[i]];
-      if (!isFinite(v)) { data[o + 3] = 0; continue; }
-      const li = lutIndex(v, min, max) * 3;
-      data[o] = LUT[li]; data[o + 1] = LUT[li + 1]; data[o + 2] = LUT[li + 2]; data[o + 3] = 255;
     }
     g.ctx.putImageData(g.img, 0, 0);
     f.dirtyHeat = false;
+    f.lastHeat = performance.now();
   }
 
   _frame(now) {
@@ -1581,7 +1626,10 @@ class HomeHeatmapCard extends HTMLElement {
         if (r.temp != null && r.disp != null && Math.abs(r.temp - r.disp) > 0.01) { r.disp += (r.temp - r.disp) * k; f.dirtyHeat = true; busy = true; }
         else if (r.temp != null) r.disp = r.temp;
       }
-      if (f.shown && f.dirtyHeat) this._computeHeat(f);
+      if (f.shown && f.dirtyHeat) {
+        if (!f.lastHeat || now - f.lastHeat > 90) this._computeHeat(f);
+        else busy = true;
+      }
     }
     const ctx = this._ctx, dpr = this._dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1591,7 +1639,7 @@ class HomeHeatmapCard extends HTMLElement {
       if (!f.shown) continue;
       // terreno à volta da casa com a cor da temperatura exterior
       if (this._outT != null && this._config.outside_ground !== false) {
-        const li = lutIndex(this._outT, this._min, this._max) * 3;
+        const li = lutIndex(this._outT, this._min, this._max) * 3, LUT = this._lut;
         const pad = 0.45 * s;
         const gx = dpr * (tx + f.ox * s - pad), gy = dpr * (ty + f.oy * s - pad);
         const gw = dpr * (f.w * s + 2 * pad), gh = dpr * (f.d * s + 2 * pad);
@@ -1756,8 +1804,8 @@ const ET = {
     rooms: 'Divisões', devices: 'Equipamentos', add: 'Adicionar equipamento', del: 'Apagar este equipamento', general: 'Geral',
     none: 'Escolhe uma divisão ou um equipamento na planta ou na lista acima.', name: 'Nome', sensor: 'Sensor de temperatura',
     humidity: 'Sensor de humidade (opcional)', type: 'Tipo', entity: 'Entidade que liga/desliga (AC, interruptor…)', power: 'Sensor de potência (opcional)',
-    facing: 'Virado para', size: 'Largura (m)', outside: 'Sensor de temperatura exterior', min: 'Mínimo da escala de cores (vazio = automático)',
-    max: 'Máximo da escala de cores (vazio = automático)', names: 'Mostrar nomes das divisões na planta', ac: 'Ar condicionado',
+    facing: 'Virado para', size: 'Largura (m)', outside: 'Sensor de temperatura exterior', min: 'Abaixo desta temperatura fica tudo azul (vazio = 19)',
+    max: 'Acima desta temperatura fica tudo vermelho (vazio = 24)', names: 'Mostrar nomes das divisões na planta', ac: 'Ar condicionado',
     heater: 'Aquecedor / toalheiro', fireplace: 'Lareira', up: 'Cima', down: 'Baixo', left: 'Esquerda', right: 'Direita',
     noSensor: 'sem sensor', newDev: 'Novo equipamento', choose: '— escolher —',
   },
@@ -1766,8 +1814,8 @@ const ET = {
     rooms: 'Rooms', devices: 'Devices', add: 'Add device', del: 'Delete this device', general: 'General',
     none: 'Pick a room or a device on the plan or in the list above.', name: 'Name', sensor: 'Temperature sensor',
     humidity: 'Humidity sensor (optional)', type: 'Type', entity: 'Entity that turns it on/off (AC, switch…)', power: 'Power sensor (optional)',
-    facing: 'Facing', size: 'Width (m)', outside: 'Outside temperature sensor', min: 'Colour scale minimum (empty = automatic)',
-    max: 'Colour scale maximum (empty = automatic)', names: 'Show room names on the plan', ac: 'Air conditioner',
+    facing: 'Facing', size: 'Width (m)', outside: 'Outside temperature sensor', min: 'Everything below this is blue (empty = 19)',
+    max: 'Everything above this is red (empty = 24)', names: 'Show room names on the plan', ac: 'Air conditioner',
     heater: 'Heater / towel rail', fireplace: 'Fireplace', up: 'Up', down: 'Down', left: 'Left', right: 'Right',
     noSensor: 'no sensor', newDev: 'New device', choose: '— choose —',
   },

@@ -9,7 +9,7 @@ A Home Assistant dashboard card that shows your house **from above as a live tem
 ## Features
 
 - **Floor plan from above.** Use your own plan image; the card draws the walls and windows on top and tints the plan with the temperature. Supports any number of floors, with tabs and an "All" view.
-- **Heat map.** The colour is estimated between sensors along real paths through the house (through doors, not through walls). A slider goes from *flat colour per room* to *fully estimated*.
+- **Heat map.** A continuous surface from blue (cold) to red (warm), estimated between sensors along paths through the house: heat flows freely through doorways and slowly through walls. Rooms without a sensor are estimated from their neighbours. A slider goes from *flat colour per room* to *fully estimated*.
 - **Outside temperature.** The ground around the house and any terraces are coloured with the outdoor temperature, and a marker shows it on the legend.
 - **Averages.** House average (weighted by room area), per-floor averages and the outside temperature.
 - **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: airflow from the AC (orange when heating, blue when cooling), heat waves from heaters, flames and glow in the fireplace. An AC that is on but idle is shown in amber.
@@ -106,9 +106,13 @@ Room outlines, walls and windows are edited in the code editor.
 | --- | --- | --- |
 | `floors` | required | List of floors (see below). |
 | `outside_sensor` | – | Outdoor temperature entity. Colours the ground and terraces, adds an "Outside" chip and a legend marker. |
-| `min_temp` / `max_temp` | auto | Fixed colour scale. Without them the scale follows the current readings. |
+| `min_temp` / `max_temp` | `19` / `24` | Everything below `min_temp` is fully blue, everything above `max_temp` fully red. |
+| `colors` | `['#6d9ef0', '#ee6658']` | Colours of the scale, from cold to warm (two or more). |
+| `scale` | `fixed` | `auto` makes the scale follow the current readings instead. |
 | `min_span` | `4` | Smallest range (°C) of the automatic scale. |
-| `estimate` | `0.75` | Starting position of the *estimated between sensors* slider (0 = flat per room, 1 = fully estimated). |
+| `wall_resistance` | `8` | How much walls slow the heat between rooms (1 = not at all). |
+| `smoothing` | `0.35` | Softness of the surface, in metres. |
+| `estimate` | `1` | Starting position of the *estimated between sensors* slider (0 = flat per room, 1 = fully estimated). |
 | `remember_estimate` | `true` | Remember the slider position on each device. |
 | `average` | `area` | `area` weights rooms by their size, `simple` gives every room the same weight. |
 | `average_entity` | – | Use this entity as the house average instead of calculating it. |
@@ -181,7 +185,7 @@ Room outlines, walls and windows are edited in the code editor.
 
 ## How the estimate works
 
-The plan is divided into a 10 cm grid. For each sensor the card calculates the walking distance to every point of the house, going around walls and through doors. Each point gets a weighted average of the sensors (closer sensors count more), which is blended with the room's own reading using the slider. Everything is calculated once when the card loads; temperature updates only recolour the grid.
+The plan is divided into a 10 cm grid. For each sensor the card calculates the distance to every point of the house along paths through the rooms; passing through a wall counts as a longer way (`wall_resistance`). Each point gets a weighted average of the sensors (closer sensors count more), blended with the room's own reading using the slider, and the result is smoothed into a continuous surface. Distances are calculated once when the card loads; temperature updates only recolour the grid.
 
 ## License
 
