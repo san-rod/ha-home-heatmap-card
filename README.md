@@ -15,6 +15,7 @@ A Home Assistant dashboard card that shows your house **from above as a live tem
 - **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: the AC flap opens and closes, its grille moves and air flows out (orange when heating, blue when cooling); heaters glow with a wave running through their fins; the fireplace shows flames. A pulsing outline marks every device that is on, and an AC that is on but idle pulses slowly in amber.
 - **Humidity map.** A **Temperature / Humidity** switch next to the legend turns the whole map into a humidity map (dry in amber, humid in blue).
 - **Sun on the façades.** While the sun is up, the outside walls it is shining on are marked in yellow on the plan, in real time (grey and dashed when it is cloudy).
+- **Efficiency.** A separate card shows how long the house and each room keep their heat (from nights with everything off) and how much the sun warms each room.
 - **Linked cards.** Switching between temperature and humidity, or choosing a floor, changes every card of the house on the page at once.
 - **Controls.** On/off switch for each device and − / + target temperature for climate entities.
 - **Responsive.** On a tablet or wide screen the plan is on the left and the controls on the right; on a phone the plan is on top and the controls below.
@@ -126,6 +127,19 @@ The icons in the corner of each tile are the room's devices: filled when on, out
 
 The sides of each room that face outside are found automatically from the plan. Clouds come from your weather entity (`weather.forecast_home`, or the first `weather.*` entity; choose another with `weather_entity`): *sunny* counts as sun, *partly cloudy* as half, anything else as cloudy. The list cards take `north` from the plan card.
 
+### Efficiency card
+
+```yaml
+type: custom:home-heatmap-efficiency-card
+```
+
+Like the other list cards it only needs the `type` line. It reads the last 7 days of history (`days`) and shows, for the whole house and for every room with a temperature sensor:
+
+- **Heat retention** (hours). How long the house keeps its heat. It is worked out from nights when everything was off (no AC, heater or fireplace for at least an hour): indoor temperature falls towards the outside temperature as dT/dt = −(T − T_out)/τ, so τ = ∫(T − T_out)dt ÷ the drop in temperature. The card also says how many °C per hour the house loses with a 10 °C difference to outside. Higher is better.
+- **Solar gain** (°C per hour). How fast a room warms up from the sun alone: hours of direct sun on its outside wall (sunny weather, the room's devices off), adding back what the room loses to outside at the same time. It also shows how many hours of direct sun that side gets per day.
+
+If there are not enough nights with the whole house off, a room's retention is worked out from nights when only its own devices were off and is marked with `~`. Values are refreshed every 30 minutes (`efficiency_refresh`). The card needs `outside_sensor`, and `north` for the solar gain.
+
 ## Visual editor
 
 Open the card's editor and choose **Show visual editor**:
@@ -196,6 +210,8 @@ Room outlines, walls and windows are edited in the code editor.
 | `graphs` | `true` | Temperatures card: tiles with graphs. `false` shows the compact list. |
 | `hours_to_show` | `24` | Hours shown in the graphs. |
 | `history_refresh` | `5` | Minutes between history refreshes. |
+| `days` | `7` | Efficiency card: days of history analysed (2–30; the Recorder keeps 10 days by default). |
+| `efficiency_refresh` | `30` | Efficiency card: minutes between recalculations. |
 | `metric` | `temperature` | Value shown first on the map and the temperatures card: `temperature` or `humidity`. |
 | `metric_toggle` | `true` | Show the Temperature / Humidity switch. |
 | `humidity_min` / `humidity_max` | `30` / `70` | Colour range of the humidity map and graphs. |
