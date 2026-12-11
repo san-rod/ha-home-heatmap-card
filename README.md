@@ -15,7 +15,7 @@ A Home Assistant dashboard card that shows your house **from above as a live tem
 - **Devices.** AC units, heaters, towel rails and fireplaces animate on the plan when on: the AC flap opens and closes, its grille moves and air flows out (orange when heating, blue when cooling); heaters glow with a wave running through their fins; the fireplace shows flames. A pulsing outline marks every device that is on, and an AC that is on but idle pulses slowly in amber.
 - **Humidity map.** A **Temperature / Humidity** switch next to the legend turns the whole map into a humidity map (dry in amber, humid in blue).
 - **Sun on the façades.** While the sun is up, the outside walls it is shining on are marked in yellow on the plan, in real time (grey and dashed when it is cloudy).
-- **Efficiency.** A separate card shows how long the house and each room keep their heat (from nights with everything off) and how much the sun warms each room.
+- **Efficiency.** A separate card shows how long the house and each room keep their heat and how much the sun warms each room, measured whenever the room's devices are off.
 - **Linked cards.** Switching between temperature and humidity, or choosing a floor, changes every card of the house on the page at once.
 - **Controls.** On/off switch for each device and − / + target temperature for climate entities.
 - **Responsive.** On a tablet or wide screen the plan is on the left and the controls on the right; on a phone the plan is on top and the controls below.
@@ -114,9 +114,11 @@ On each graph:
 - **Grey band at the top**: the sun was on that side but it was cloudy.
 - **Darker background**: night, from sunset to sunrise (today's times are in the legend).
 
+**Tap a graph** to make it bigger: it spreads across the card with times and values, you can slide a finger over it to read the temperature at any moment, and it lists when each device of the room was on. Tap it again to make it small. Tapping the name or value opens the sensor.
+
 The icons in the corner of each tile are the room's devices: filled when on, outlined when off. The letters next to the room name (`S W`…) are the sides of the room that face outside.
 
-**Which devices belong to a room?** Devices placed on the plan belong to the room they point into. You can also set it yourself with `room: Kitchen` on the device, or `devices: [climate.ac_kitchen]` on the room.
+**Which devices belong to a room?** Devices placed on the plan belong to the room they point into (or the nearest room, if they sit on a wall). To choose it yourself, pick the **Room** of the device in the visual editor, or write `room: Kitchen` on the device (`room: none` for no room), or `devices: [climate.ac_kitchen]` on the room.
 
 **Sun.** The card calculates the sun's position from your Home Assistant location, so it needs to know where North is on your plan:
 
@@ -135,10 +137,18 @@ type: custom:home-heatmap-efficiency-card
 
 Like the other list cards it only needs the `type` line. It reads the last 7 days of history (`days`) and shows, for the whole house and for every room with a temperature sensor:
 
-- **Heat retention** (hours). How long the house keeps its heat. It is worked out from nights when everything was off (no AC, heater or fireplace for at least an hour): indoor temperature falls towards the outside temperature as dT/dt = −(T − T_out)/τ, so τ = ∫(T − T_out)dt ÷ the drop in temperature. The card also says how many °C per hour the house loses with a 10 °C difference to outside. Higher is better.
-- **Solar gain** (°C per hour). How fast a room warms up from the sun alone: hours of direct sun on its outside wall (sunny weather, the room's devices off), adding back what the room loses to outside at the same time. It also shows how many hours of direct sun that side gets per day.
+- **Heat retention** (hours). How long the room keeps its heat. The card also says how many °C per hour it loses with a 10 °C difference to outside. Higher is better.
+- **Solar gain** (°C per hour). How fast the room warms up from direct sun on its outside wall, and how many hours of direct sun that side gets per day.
 
-If there are not enough nights with the whole house off, a room's retention is worked out from nights when only its own devices were off and is marked with `~`. Values are refreshed every 30 minutes (`efficiency_refresh`). The card needs `outside_sensor`, and `north` for the solar gain.
+**How it is measured.** Every time a room's devices have been off for more than an hour, at any time of day or night, the card looks at how the room's temperature changes, hour by hour. It fits one equation to all those hours:
+
+    dT/dt = (T_out − T) / τ  +  b · (T_rest − T)  +  G · sun
+
+- `τ` is the heat retention, set by what the room loses to the outside;
+- `b` is the heat it exchanges with the rest of the house, so a cold room next to a heated one is not counted as well insulated;
+- `G` is the solar gain, while the sun shines on one of the room's outside walls (half as much when it is partly cloudy, from the weather entity).
+
+For the whole house the same is done with the average temperature, using the hours when every device was off. Rooms with little data, or where the equation does not fit the readings well (people, cooking, showers, open windows), are marked with `~`. Values are refreshed every 30 minutes (`efficiency_refresh`). The card needs `outside_sensor`, and `north` for the solar gain.
 
 ## Visual editor
 
@@ -189,6 +199,7 @@ Room outlines, walls and windows are edited in the code editor.
 | `average_entity` | – | Use this entity as the house average instead of calculating it. |
 | `title` | – | Replaces the "House average" label (or the "Devices" title on the devices card). |
 | `layout` | `auto` | `auto`, `side` (plan left, controls right) or `stacked` (plan on top). |
+| `floor_gap` | `0.35` | Space between floors on the plan, in metres. |
 | `height` | `560` | Card height in px for the side layout. |
 | `plan_height` | auto | Plan height in px for the stacked layout. |
 | `view` | `all` | Floor shown first: `all` (every floor) or a floor index such as `0`. |
@@ -265,7 +276,7 @@ Room outlines, walls and windows are edited in the code editor.
 | `size` | per type | Width in metres. |
 | `offset` | auto | Distance from the wall line. |
 | `control` | `true` | `false` hides the on/off switch. |
-| `room` | auto | Name of the room this device heats or cools (for the graph lines). Normally found from its position. |
+| `room` | auto | Name of the room this device heats or cools (for the graph lines and the efficiency card). Normally found from its position; `none` for no room. Also in the visual editor. |
 
 **When is a device on?**
 - `climate.*`: on when its state is not `off`. If `hvac_action` is `idle`, it is shown as idle (amber, no airflow). The colour follows `hvac_action`/mode: heating in orange, cooling in blue.
